@@ -9,9 +9,6 @@ resources:
         - sql
         - genie
         - ai-gateway
-      permissions:
-        - user_name: ${workspace.current_user.userName}
-          level: CAN_MANAGE
       config:
         command: ["uv", "run", "--frozen", "--no-dev", "--extra", "app", "python", "-m", "autographrs.assistant.web"]
         env:
@@ -49,6 +46,10 @@ resources:
           default: ${workspace.root_path}
         - name: sql_auth
           default: user
+        - name: owner_user_name
+          default: ${var.assistant_owner}
+        - name: manager_principal
+          default: ${var.assistant_deploy_principal}
       environments:
         - environment_key: default
           spec:
@@ -67,3 +68,5 @@ resources:
               graph_build_id: "{{job.parameters.graph_build_id}}"
               parent_path: "{{job.parameters.parent_path}}"
               sql_auth: "{{job.parameters.sql_auth}}"
+              owner_user_name: "{{job.parameters.owner_user_name}}"
+              manager_principal: "{{job.parameters.manager_principal}}"

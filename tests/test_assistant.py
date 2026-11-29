@@ -116,6 +116,10 @@ def test_sql_uses_bound_parameters_and_rejects_truncation_or_chunks() -> None:
             reader.read("SELECT payload")
     with pytest.raises(ValueError):
         reader.read("DELETE FROM papers")
+    workspace.statement_execution.execute_statement.return_value = _response([])
+    assert reader.read("SELECT payload", limit=500) == []
+    with pytest.raises(ValueError):
+        reader.read("SELECT payload", limit=501)
 
 
 def test_sql_timeout_cancels_execution() -> None:
@@ -695,7 +699,10 @@ def test_genie_definition_and_bundle_are_private_and_do_not_change_batch_environ
     ]
     resource = yaml.safe_load((ROOT / "resources" / "bibliographic_assistant.yml").read_text())["resources"]
     app = resource["apps"]["bibliographic_assistant"]
-    assert app["permissions"] == [{"user_name": "${workspace.current_user.userName}", "level": "CAN_MANAGE"}]
+    bundle = yaml.safe_load((ROOT / "databricks.yml").read_text())
+    assert bundle["targets"]["dev"]["resources"]["apps"]["bibliographic_assistant"]["permissions"] == [
+        {"user_name": "${workspace.current_user.userName}", "level": "CAN_MANAGE"}
+    ]
     assert app["user_api_scopes"] == ["sql", "genie", "ai-gateway"]
     job = resource["jobs"]["setup_assistant"]
     assert job["environments"][0]["spec"]["environment_version"] == "5"
@@ -838,8 +845,14 @@ def test_bootstrap_rejects_app_names_outside_platform_length_before_api_calls(na
 
 
 @pytest.mark.parametrize(
-    "safe_role,empty_snapshot,sql_auth",
-    [(True, False, "app"), (False, False, "app"), (True, True, "app"), (True, False, "user")],
+    "safe_role,empty_snapshot,sql_auth,explicit_owner",
+    [
+        (True, False, "app", False),
+        (False, False, "app", False),
+        (True, True, "app", False),
+        (True, False, "user", False),
+        (True, False, "user", True),
+    ],
 )
 def test_bootstrap_publishes_manifest_only_after_private_genie_and_read_grants(
     prepared_input: tuple[SearchStore, str, str],
@@ -847,6 +860,7 @@ def test_bootstrap_publishes_manifest_only_after_private_genie_and_read_grants(
     safe_role: bool,
     empty_snapshot: bool,
     sql_auth: str,
+    explicit_owner: bool,
 ) -> None:
     """Privileged setup curates exact run/build views and performs no ingestion or automatic future collection selection."""
     store, run_id, _ = prepared_input
@@ -884,6 +898,14 @@ def test_bootstrap_publishes_manifest_only_after_private_genie_and_read_grants(
 
     workspace = MagicMock()
     workspace.current_user.me.return_value = SimpleNamespace(id="owner-id", user_name="owner@example.com")
+    owner_options = {}
+    if explicit_owner:
+        owner_options = {"owner_user_name": "owner@example.com", "manager_principal": "deployment-id"}
+        workspace.users.list.return_value = [SimpleNamespace(id="owner-id", user_name="owner@example.com", active=True)]
+        workspace.service_principals.list.return_value = [
+            SimpleNamespace(id="sp-id", application_id="deployment-id", active=True)
+        ]
+        workspace.current_user.me.return_value = SimpleNamespace(id="sp-id", user_name="deployment-id")
     workspace.apps.get.return_value = SimpleNamespace(
         service_principal_client_id="app-principal",
         service_principal_id=100,
@@ -931,6 +953,7 @@ def test_bootstrap_publishes_manifest_only_after_private_genie_and_read_grants(
                     workspace,
                     "/Workspace/private",
                     sql_auth=sql_auth,
+                    **owner_options,
                 )
             assert spark.tables.get(f"{store.config.full_schema_name}.assistant_settings", []) == []
             return
@@ -943,6 +966,7 @@ def test_bootstrap_publishes_manifest_only_after_private_genie_and_read_grants(
             workspace,
             "/Workspace/private",
             sql_auth=sql_auth,
+            **owner_options,
         )
         assert configured.config.lakebase_user == "app-principal"
         assert len(views) == 4 and all(run_id in view and settings.graph.graph_build_id in view for view in views)
@@ -964,15 +988,23 @@ def test_bootstrap_publishes_manifest_only_after_private_genie_and_read_grants(
         assert not any("CREATE TABLE" in str(call.args[0]) for call in cur.execute.call_args_list)
         manager.return_value.setup.assert_not_called()
         manager.return_value.publish.assert_not_called()
-        assert len(workspace.permissions.set.call_args.kwargs["access_control_list"]) == (2 if sql_auth == "app" else 1)
+        assert len(workspace.permissions.set.call_args.kwargs["access_control_list"]) == (
+            2 if sql_auth == "app" or explicit_owner else 1
+        )
         assert configured.sql_auth == sql_auth
-        if sql_auth == "user":
+        if sql_auth == "user" and not explicit_owner:
             workspace.grants.update.assert_not_called()
+        elif explicit_owner:
+            grants = workspace.grants.update.call_args_list
+            assert len(grants) == 6
+            assert all(item.kwargs["changes"][0].principal == "owner@example.com" for item in grants)
         else:
             grants = workspace.grants.update.call_args_list
             assert any(item.kwargs["securable_type"] == "schema" for item in grants)
             assert all(item.kwargs["securable_type"] != "catalog" for item in grants)
-        assert len(workspace.apps.set_permissions.call_args.kwargs["access_control_list"]) == 1
+        assert len(workspace.apps.set_permissions.call_args.kwargs["access_control_list"]) == (
+            2 if explicit_owner else 1
+        )
         configure_assistant(
             store.config,
             settings.app_name,
@@ -982,6 +1014,7 @@ def test_bootstrap_publishes_manifest_only_after_private_genie_and_read_grants(
             workspace,
             "/Workspace/private",
             sql_auth=sql_auth,
+            **owner_options,
         )
         workspace.genie.create_space.assert_called_once()
         workspace.genie.update_space.assert_called_once()
@@ -1013,6 +1046,38 @@ def test_private_acl_rejects_broad_or_inherited_sharing() -> None:
         "owner",
         "app",
     )
+
+
+@pytest.mark.parametrize("failure", ["missing_manager", "inactive_owner", "wrong_actor"])
+def test_explicit_owner_is_validated_before_resource_changes(failure: str) -> None:
+    """Reject untrusted owner or Run as identity before changing App or Genie ACLs."""
+    workspace = MagicMock()
+    workspace.users.list.return_value = [SimpleNamespace(id="user-id", user_name="owner@example.com", active=True)]
+    workspace.service_principals.list.return_value = [
+        SimpleNamespace(id="sp-id", application_id="deployment-id", active=True)
+    ]
+    workspace.current_user.me.return_value = SimpleNamespace(id="sp-id")
+    owner, manager = "owner@example.com", "deployment-id"
+    if failure == "missing_manager":
+        manager = ""
+    elif failure == "inactive_owner":
+        workspace.users.list.return_value[0].active = False
+    elif failure == "wrong_actor":
+        workspace.current_user.me.return_value.id = "different"
+    with pytest.raises((ValueError, PermissionError)):
+        configure_assistant(
+            MagicMock(),
+            "autograph-test",
+            "run",
+            "build",
+            MagicMock(),
+            workspace,
+            "/Workspace/private",
+            owner_user_name=owner,
+            manager_principal=manager,
+        )
+    workspace.apps.set_permissions.assert_not_called()
+    workspace.permissions.set.assert_not_called()
 
 
 @pytest.mark.parametrize(

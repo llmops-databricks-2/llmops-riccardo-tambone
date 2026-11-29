@@ -4,7 +4,14 @@
 > di riprendere il lavoro da zero leggendo solo questo file. Aggiornarlo a ogni decisione
 > architetturale rilevante e a ogni fase completata.
 
-Ultimo aggiornamento: 2026-10-30 — Stato: **Ingestion ed enrichment implementati; bibliografia
+> Aggiornamento 27 novembre 2026: il requisito di esportare due vault Obsidian e'
+> sostituito dal Graph explorer nell'App, accanto alla chat. Le sezioni storiche sotto
+> relative ai vault descrivono decisioni superate, non lavoro ancora richiesto. Gli archi
+> autore sono fuori dall'ambito attuale. Citazioni, tag condivisi e similarita' coseno
+> sono esplorabili in sola lettura; i limiti e il top-k relativo ai nodi visualizzati
+> sono documentati nel README.
+
+Stato precedente (2026-10-30): **Ingestion ed enrichment implementati; bibliografia
 da Scholar in batch con fallback OpenAlex, inclusi riferimenti esterni e metadati dei citati. HTML arXiv opzionale.
 Due viste Obsidian concordate,
 non ancora implementate. Primo graph builder Paper/CITES e task dedicato implementati,
@@ -639,7 +646,8 @@ nessun SQL/Python arbitrario. Trattare testi dei paper come dati non fidati, non
   La App serve la vecchia raccolta durante ingestion; stop solo prima della riconfigurazione.
   Primo avvio deploya snapshot sorgenti Bundle con env target; poi start del deployment
   esistente. Aggiornamenti codice App richiedono un deploy esplicito, non il refresh dati.
-  Check finale: compute/application running e GET OAuth /api/collection con gli ID attesi.
+  Check finale: compute ACTIVE e application RUNNING; accesso, raccolta, risposta e trace
+  richiedono verifica manuale con l'utente. Con deploy_revision controlla anche la revisione attiva.
   Errori setup lasciano App ferma; Repair dei soli task falliti/dipendenti conserva gli
   output riusciti, nuova esecuzione completa crea una nuova raccolta. Nessun retry
   automatico Run Job. Evitare setup/deploy manuali concorrenti: la coda e' del solo padre.

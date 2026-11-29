@@ -1,0 +1,71 @@
+name: Deploy environment
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      topic:
+        type: string
+        default: ""
+      num_papers:
+        type: string
+        default: ""
+      ranking_criteria:
+        type: string
+        default: ""
+      criteria_date:
+        type: string
+        default: ""
+      categories:
+        type: string
+        default: ""
+
+jobs:
+  deploy:
+    if: ${{ inputs.target == 'acc' || inputs.target == 'prd' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    environment: ${{ inputs.target }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DATABRICKS_AUTH_TYPE: github-oidc
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+      BUNDLE_VAR_assistant_deploy_principal: ${{ vars.DATABRICKS_CLIENT_ID }}
+      BUNDLE_VAR_assistant_owner: ${{ vars.ASSISTANT_OWNER_USER }}
+      TARGET: ${{ inputs.target }}
+    steps:
+      - name: Validate environment configuration
+        run: |
+          test -n "$DATABRICKS_HOST" || { echo "Missing environment variable DATABRICKS_HOST" >&2; exit 1; }
+          test -n "$DATABRICKS_CLIENT_ID" || { echo "Missing environment variable DATABRICKS_CLIENT_ID" >&2; exit 1; }
+          test -n "$BUNDLE_VAR_assistant_owner" || { echo "Missing environment variable ASSISTANT_OWNER_USER" >&2; exit 1; }
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Databricks CLI
+        uses: databricks/setup-cli@9230f12203ef173d0b901846f62a55ce997efef7 # v1.20.0
+        with:
+          version: 1.24.0
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - name: Validate bundle
+        run: databricks bundle validate --target "$TARGET"
+      - name: Deploy bundle resources
+        run: databricks bundle deploy --target "$TARGET"
+      - name: Refresh and start production assistant
+        if: ${{ inputs.target == 'prd' }}
+        env:
+          TOPIC: ${{ inputs.topic }}
+          NUM_PAPERS: ${{ inputs.num_papers }}
+          RANKING_CRITERIA: ${{ inputs.ranking_criteria }}
+          CRITERIA_DATE: ${{ inputs.criteria_date }}
+          CATEGORIES: ${{ inputs.categories }}
+        run: |
+          databricks bundle run --target "$TARGET" refresh_assistant -- \
+            --topic "$TOPIC" --num_papers "$NUM_PAPERS" \
+            --ranking_criteria "$RANKING_CRITERIA" --criteria_date "$CRITERIA_DATE" \
+            --categories "$CATEGORIES" --deploy_revision true

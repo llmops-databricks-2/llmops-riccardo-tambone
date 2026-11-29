@@ -34,12 +34,13 @@ SETTINGS_RUN = "assistant-settings-v1"
 SETTINGS_DDL = "run_id STRING, app_name STRING, payload STRING"
 
 
-def assert_private_acl(response: dict, owner: str, principal: str) -> None:
+def assert_private_acl(response: dict, owner: str, principal: str, manager: str = "") -> None:
     """Reject direct or inherited sharing outside the owner, the App identity and workspace administrators."""
     for entry in response.get("access_control_list", []):
         if (
             entry.get("user_name") == owner
             or entry.get("service_principal_name") == principal
+            or (manager and entry.get("service_principal_name") == manager)
             or entry.get("group_name") == "admins"
         ):
             continue
@@ -142,6 +143,8 @@ def configure_assistant(
     parent_path: str,
     *,
     sql_auth: str = "app",
+    owner_user_name: str = "",
+    manager_principal: str = "",
 ) -> AssistantSettings:
     """Approve a coherent snapshot, curate immutable views, restrict Genie and grant a dedicated App read access."""
     if sql_auth not in ("app", "user"):
@@ -152,7 +155,25 @@ def configure_assistant(
         )
     _validate_run_id(run_id)
     _validate_run_id(graph_build_id)
-    owner = workspace.current_user.me()
+    if bool(owner_user_name) != bool(manager_principal):
+        raise ValueError("Explicit owner and deployment service principal must be configured together")
+    if owner_user_name:
+        users = list(workspace.users.list(filter=f"userName eq {json.dumps(owner_user_name)}"))
+        if len(users) != 1 or users[0].user_name != owner_user_name or users[0].active is not True:
+            raise ValueError("Configured assistant owner must be one active workspace user")
+        owner = users[0]
+        principals = list(workspace.service_principals.list(filter=f"applicationId eq {json.dumps(manager_principal)}"))
+        if (
+            len(principals) != 1
+            or principals[0].application_id != manager_principal
+            or principals[0].active is not True
+        ):
+            raise ValueError("Configured deployment manager must be one active service principal")
+        actor = workspace.current_user.me()
+        if not actor.id or actor.id != principals[0].id:
+            raise PermissionError("Assistant setup must run as the configured deployment service principal")
+    else:
+        owner = workspace.current_user.me()
     if not owner.id or not owner.user_name:
         raise ValueError("Bootstrap requires an identifiable owner")
     app = workspace.apps.get(app_name)
@@ -161,13 +182,20 @@ def configure_assistant(
         raise ValueError("Deploy the App resource before running assistant setup")
     if not app.url or not app.url.startswith("https://"):
         raise ValueError("App resource has no HTTPS URL")
+    app_acl = [AppAccessControlRequest(user_name=owner.user_name, permission_level=AppPermissionLevel.CAN_MANAGE)]
+    if manager_principal:
+        app_acl.append(
+            AppAccessControlRequest(
+                service_principal_name=manager_principal, permission_level=AppPermissionLevel.CAN_MANAGE
+            )
+        )
     workspace.apps.set_permissions(
         app_name,
-        access_control_list=[
-            AppAccessControlRequest(user_name=owner.user_name, permission_level=AppPermissionLevel.CAN_MANAGE),
-        ],
+        access_control_list=app_acl,
     )
-    assert_private_acl(workspace.apps.get_permissions(app_name).as_dict(), owner.user_name, principal)
+    assert_private_acl(
+        workspace.apps.get_permissions(app_name).as_dict(), owner.user_name, principal, manager_principal
+    )
     store = GraphStore(config, spark=spark)
     graph = store.load_graph(run_id, graph_build_id)
     if not graph.embedding_snapshot_id or not graph.search_publication_id:
@@ -268,6 +296,10 @@ def configure_assistant(
     genie_acl = [
         AccessControlRequest(user_name=owner.user_name, permission_level=PermissionLevel.CAN_MANAGE),
     ]
+    if manager_principal:
+        genie_acl.append(
+            AccessControlRequest(service_principal_name=manager_principal, permission_level=PermissionLevel.CAN_MANAGE)
+        )
     if sql_auth == "app":
         genie_acl.append(
             AccessControlRequest(service_principal_name=principal, permission_level=PermissionLevel.CAN_RUN)
@@ -281,7 +313,16 @@ def configure_assistant(
         workspace.permissions.get(request_object_type="genie", request_object_id=space.space_id).as_dict(),
         owner.user_name,
         principal,
+        manager_principal,
     )
+    if owner_user_name and sql_auth == "user":
+        workspace.grants.update(
+            securable_type="schema",
+            full_name=config.full_schema_name,
+            changes=[PermissionsChange(principal=owner.user_name, add=[Privilege.USE_SCHEMA])],
+        )
+        for view in (papers, citations, nodes, bibliography_view, "assistant_settings"):
+            _grant_view(workspace, config, view, owner.user_name)
     if sql_auth == "app":
         workspace.grants.update(
             securable_type="schema",

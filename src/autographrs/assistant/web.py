@@ -29,9 +29,10 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.routing import Mount, Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from autographrs.assistant import ui
+from autographrs.assistant import explorer_ui, ui
 from autographrs.assistant.agent import BibliographicAgent
 from autographrs.assistant.auth import USER_WORKSPACE, is_allowed_owner, user_workspace
+from autographrs.assistant.explorer import ExplorerRequest, explore
 from autographrs.assistant.genie import GenieContractError
 from autographrs.assistant.models import (
     AssistantOperationError,
@@ -278,11 +279,34 @@ def create_app(settings: AssistantSettings, tools: BibliographicTools, agent: Bi
         async with slots:
             return JSONResponse(await run_in_threadpool(agent.chat, parsed))
 
+    async def graph(request: Request) -> JSONResponse:
+        try:
+            parsed = ExplorerRequest.model_validate_json(await request.body())
+        except ValidationError:
+            return JSONResponse({"error": "Invalid graph request"}, status_code=400)
+        if slots.locked():
+            return JSONResponse({"error": "Assistant busy; retry shortly"}, status_code=429)
+        async with slots:
+            return JSONResponse(await run_in_threadpool(explore, tools, parsed))
+
+    async def graph_paper(request: Request) -> JSONResponse:
+        from autographrs.assistant.models import PaperArguments
+
+        try:
+            parsed = PaperArguments.model_validate_json(await request.body())
+        except ValidationError:
+            return JSONResponse({"error": "Invalid paper identifier"}, status_code=400)
+        if slots.locked():
+            return JSONResponse({"error": "Assistant busy; retry shortly"}, status_code=429)
+        async with slots:
+            paper = await run_in_threadpool(tools.paper, parsed.node_id)
+            return JSONResponse(paper.model_dump(exclude={"pdf_volume_path"}))
+
     async def index(_request: Request) -> HTMLResponse:
         return HTMLResponse(ui.HTML)
 
     async def script(_request: Request) -> PlainTextResponse:
-        return PlainTextResponse(ui.JS, media_type="application/javascript")
+        return PlainTextResponse(ui.JS + explorer_ui.JS, media_type="application/javascript")
 
     async def style(_request: Request) -> PlainTextResponse:
         return PlainTextResponse(ui.CSS, media_type="text/css")
@@ -343,6 +367,8 @@ def create_app(settings: AssistantSettings, tools: BibliographicTools, agent: Bi
             Route("/ui.css", style),
             Route("/api/collection", collection),
             Route("/api/chat", chat, methods=["POST"]),
+            Route("/api/graph", graph, methods=["POST"]),
+            Route("/api/graph/paper", graph_paper, methods=["POST"]),
             Mount("/", mcp.streamable_http_app()),
         ],
         lifespan=lifespan,

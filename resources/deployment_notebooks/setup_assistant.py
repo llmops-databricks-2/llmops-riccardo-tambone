@@ -28,16 +28,29 @@ for name, default in (
     ("graph_build_id", ""),
     ("parent_path", ""),
     ("sql_auth", "user"),
+    ("owner_user_name", ""),
+    ("manager_principal", ""),
 ):
     dbutils.widgets.text(name, default)
 values = {
     name: dbutils.widgets.get(name).strip()
-    for name in ("env", "app_name", "run_id", "graph_build_id", "parent_path", "sql_auth")
+    for name in (
+        "env",
+        "app_name",
+        "run_id",
+        "graph_build_id",
+        "parent_path",
+        "sql_auth",
+        "owner_user_name",
+        "manager_principal",
+    )
 }
-if not all(values.values()):
+if not all(values[name] for name in ("env", "app_name", "run_id", "graph_build_id", "parent_path", "sql_auth")):
     raise ValueError("Assistant setup requires env, app_name, run_id, graph_build_id and parent_path")
 if values["env"] not in ("dev", "acc", "prd") or values["app_name"] != f"autographrs-rtambone-{values['env']}":
     raise ValueError("Assistant setup may grant credentials only to the AutoGraph App for this environment")
+if values["env"] in ("acc", "prd") and not (values["owner_user_name"] and values["manager_principal"]):
+    raise ValueError("Acceptance and production setup require an explicit owner and deployment service principal")
 
 config = load_config("../../project_config.yml", env=values["env"])
 workspace = WorkspaceClient()
@@ -50,6 +63,8 @@ settings = configure_assistant(
     workspace=workspace,
     parent_path=values["parent_path"],
     sql_auth=values["sql_auth"],
+    owner_user_name=values["owner_user_name"],
+    manager_principal=values["manager_principal"],
 )
 
 # COMMAND ----------

@@ -92,11 +92,14 @@ suspension after five idle minutes. Creating extra branches or computes can incr
   `-acc`, `-prd`), one serverless notebook task that installs the wheel and writes one row to the
   `hello` table of your schema in the target's catalog, such as
   `llmops_dev.riccardo_tambone.hello`. The course's onboarding
-  does not deploy these jobs yet. Deployment workflows are introduced in a later lecture.
+  does not deploy these jobs yet.
 - `pyproject.toml` and `version.txt`: the package and its version, bumped as the lectures ask.
 - `tests/`: your tests; `test_config.py` checks that `project_config.yml` loads.
 - `.github/workflows/ci.yml`: on every pull request and push to `main`, installs the package with
-  uv and runs the pre-commit hooks and the tests.
+  uv and runs the pre-commit hooks and the tests; it also runs for manual CD.
+- `.github/workflows/cd.yml`: manually deploys the same `main` revision to acc, then prd
+  after the configured GitHub environment approval. Production also refreshes the collection
+  and deploys the App.
 - `.github/CODEOWNERS`: who reviews a pull request to `main`, which needs one approving review.
 
 ## Getting started
@@ -108,6 +111,65 @@ databricks bundle validate -t dev
 ```
 
 Each environment logs to its own MLflow experiment and UC trace tables in its matching catalog. You can manage the dev experiment and write dev traces; acc and prd are read-only for you. Each deploy service principal manages its own environment’s experiment and writes to that environment’s schema.
+
+## Manual acc → prd release
+
+The CD workflow runs only from `main`. It reruns CI on the selected commit, deploys the
+bundle to `acc`, then proceeds to `prd` only after `acc` succeeds and the GitHub `prd`
+environment's configured approval is granted. Both jobs check out the same commit.
+Acceptance deploys resources only. After production approval, the workflow deploys the
+bundle and runs `refresh_assistant`: ingest and publish a new collection, stop the App,
+run setup with the exact resulting IDs, deploy the new App revision and wait for its
+process to run. Every production release replaces the approved collection and incurs
+pipeline/model/compute costs. Failure during cutover can leave the App stopped; inspect
+the failed task and repair it before serving traffic. A running process is not proof of
+human OAuth access, correct answers, or persisted MLflow traces.
+Validation or deployment of `acc`/`prd` outside GitHub must also supply
+`assistant_deploy_principal` with that target's deployment service principal ID.
+
+Before first use, an administrator must:
+
+1. Configure GitHub environments named `acc` and `prd`. In each, set `DATABRICKS_HOST`
+   and `DATABRICKS_CLIENT_ID` to the workspace URL and the matching environment's
+   deployment service principal application ID, and `ASSISTANT_OWNER_USER` to the exact
+   active human Databricks workspace username allowed to manage and use the App. These are configuration variables, not
+   client secrets. The IDs must differ between environments.
+2. Coordinate GitHub OIDC federation policies with the course platform for those exact
+   repository/environment subjects and client IDs. The workflow requests `id-token: write`;
+   OIDC authenticates but does not confer Databricks privileges.
+3. Configure required reviewers on the GitHub `prd` environment and confirm that the
+   repository's plan/visibility supports enforcement. Without this external protection
+   rule the workflow does **not** pause for approval. Protect `main` with PR review and
+   required CI separately.
+4. Ensure the deployment principals can manage their target resources and that the human
+   operator has permission to run the jobs. The course may grant only `CAN_VIEW` on
+   acc/prd jobs; job execution does not follow from OIDC or a GitHub approval.
+
+Run **Actions → CD → Run workflow**, selecting `main`; approve the `prd` job in GitHub
+only after reviewing acceptance. The production topic, paper count, ranking and optional
+date/categories have defaults or empty values and can be changed when launching CD.
+Deployments use the service principal as the Bundle
+identity and App manager; each target retains its separate workspace root and catalog.
+Existing independently owned Apps may require an explicit Bundle binding; do not bind
+or overwrite resources without checking ownership.
+
+The deployment principal must be the job's Run as identity and have permission to manage
+the App/Genie and grant `USE SCHEMA` and `SELECT` on the generated views to the configured
+human owner. It must also have the course secret and tracing grant permissions. The human
+owner needs independently provisioned `USE CATALOG`, SQL Warehouse and Gateway access and
+must consent to user-delegated SQL/Genie/Gateway OAuth. Access to the App is limited to
+that owner; this does not enable third-party access. In dev, omitting explicit owner and
+manager retains the existing deploying-user behavior. The setup job exposes owner and
+manager as job parameters: restrict permission to run or manage this job to trusted
+administrators, as those parameters must not be delegated to untrusted users.
+
+The production workflow checks App process status, not an end-to-end human session:
+after release the owner must open the App, consent, verify a real answer and inspect its
+MLflow trace. Acceptance collection and setup remain manual. The scheduled shutdown job is
+deployed with its existing enabled schedule; it may subsequently stop the App.
+Do not schedule a release across its shutdown times (13:00 and 20:00 Europe/Rome).
+The GitHub deployment job has a 180-minute timeout; if it times out or is cancelled,
+check the Databricks run directly before retrying, because it may still be running.
 
 ## AutoGraphRS citation enrichment
 
@@ -528,7 +590,27 @@ L'assistente read-only e il suo endpoint MCP sono implementati; il primo deploym
 e la verifica dei permessi sul workspace restano da eseguire. Il recupero degli abstract esterni e
 la classificazione del testo sono implementati come descritto sotto. La pipeline batch
 e il graph builder rimangono deterministici; un agente separato esplorera' la raccolta.
-Obsidian restera' un output autonomo, utilizzabile senza agente o server MCP.
+La navigazione interattiva avviene nell'App con Graph explorer; l'export Obsidian non e'
+piu' l'obiettivo attuale.
+
+### Graph explorer
+
+La scheda Graph explorer usa le stesse viste approvate e gli stessi permessi della chat.
+Mostra nodi selezionati, esterni e non identificati; cercare per titolo, autore o tag,
+filtrare per tipo e selezionare un nodo per abstract, riassunto e collegamenti. Si possono
+visualizzare un solo tipo di relazione alla volta: citazioni dirette, tag LLM identici o similarita' coseno
+sugli embedding gia' pubblicati. La similarita' usa il top-k (default 5, da 1 a 20)
+con un arco se almeno uno dei due nodi sceglie l'altro; non rappresenta una citazione.
+I nodi senza embedding non hanno archi di similarita'; tag e abstract possono mancare.
+
+La vista parte dalla similarita' e dispone i nodi in base alle relazioni visibili.
+Per proteggere browser e servizi, la vista e' paginata a 500 nodi (selezionati prima),
+con massimo 500 citazioni e 2000 archi tag per pagina. I tag e il top-k coseno sono
+calcolati **solo tra i nodi visualizzati**, non sull'intera raccolta quando e' paginata
+o filtrata; archi tra pagine non compaiono. L'interfaccia segnala limiti e copertura.
+Dal dettaglio di un nodo si puo' aprire il suo vicinato di citazioni, anch'esso limitato;
+il grafo non e' una rappresentazione completa quando viene segnalato un troncamento.
+Queste relazioni derivate sono in sola lettura e non modificano il grafo persistito.
 
 ### Embedding e ricerca semantica
 
@@ -1048,8 +1130,13 @@ pipeline (Run Job: ingest_papers)
   -> resolve_collection (output della specifica esecuzione figlia)
   -> stop_assistant (attende compute STOPPED)
   -> configure_assistant (Run Job: setup_assistant, con run_id + graph_build_id)
-  -> start_assistant (attende RUNNING e verifica /api/collection autenticato)
+  -> start_assistant (riavvia il compute se fermo; poi verifica l'App)
 ```
+
+Prima di un nuovo deployment il task attende il compute `ACTIVE` e l'eventuale deployment
+innescato dall'avvio. Il task verifica compute `ACTIVE` e App `RUNNING`; con
+`deploy_revision=true` controlla anche che la nuova revisione sia attiva. L'accesso, la
+raccolta esposta, la risposta e la trace restano da verificare manualmente con l'utente umano.
 
 Parametri: `env`, `topic`, `num_papers`, `ranking_criteria`, `criteria_date`, `categories`,
 con gli stessi default della pipeline. Il job ha una sola esecuzione concorrente e coda
@@ -1076,21 +1163,16 @@ Tutti i task dipendono dal successo del precedente:
 - Fallimento stop: niente setup; non si assume che il servizio sia fermo.
 - Fallimento setup: niente riavvio; App ferma, correggere e usare **Repair** sul task
   `configure_assistant` con i dipendenti, mantenendo pipeline/raccordo riusciti.
-- Fallimento avvio/verifica HTTP: correggere e riparare `start_assistant`, senza ingestion.
-  Potrebbe esserci gia' un processo attivo: il Repair verifica anche la raccolta esposta,
-  non crea un secondo deployment se quello precedente esiste.
+- Fallimento avvio/verifica stato: correggere e riparare `start_assistant`, senza ingestion.
+  Potrebbe esserci gia' un processo attivo: con `deploy_revision=false` il Repair verifica
+  lo stato senza creare un secondo deployment se quello precedente esiste.
 - Nuova esecuzione completa: nuova ingestion e nuova raccolta. Non usarla al posto di un
   Repair se si vuole conservare il risultato gia' prodotto. Niente retry automatici dei
   task Run Job che possano creare nuove ingestion.
 
-La verifica finale usa OAuth del proprietario attraverso il proxy Apps, senza falsificare
-header identita', e confronta `run_id`/`graph_build_id` della risposta HTTP. Non basta compute
-ACTIVE e non si verifica solo che l'URL esista. Non esegue ancora una domanda al modello:
-permessi Gateway e qualita' delle risposte vanno collaudati separatamente. Con User
-Authorization il proxy deve inoltrare anche un token con scope SQL/Genie/Gateway: se il controllo
-da notebook non dispone di tale autorizzazione, il task fallisce esplicitamente.
-Aprire l'App come proprietario, completare il consenso e verificare il flusso OAuth
-prima di considerare collaudato l'avvio automatizzato; non falsificare header di identita'.
+Lo stato `RUNNING` non verifica l'accesso tramite OAuth, la raccolta visualizzata o la
+qualita' delle risposte. Aprire l'App come proprietario, completare il consenso e verificare
+raccolta, risposta e trace MLflow prima di considerarla collaudata.
 La coda serializza questo orchestratore, non eventuali setup/deploy manuali: evitare
 operazioni concorrenti sulla stessa App.
 

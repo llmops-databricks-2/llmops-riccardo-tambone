@@ -3,13 +3,13 @@
 import time
 from datetime import timedelta
 from typing import Literal
-from urllib.parse import urlparse
 
-import httpx
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.apps import (
+    App,
     AppDeployment,
     AppDeploymentMode,
+    AppDeploymentState,
     ApplicationState,
     ComputeState,
     EnvVar,
@@ -106,24 +106,7 @@ def stop_assistant(workspace: WorkspaceClient, app_name: str) -> None:
     logger.info("Assistant {} stopped; collection setup may proceed", app_name)
 
 
-def _check_collection_url(url: str) -> None:
-    parsed = urlparse(url)
-    if (
-        parsed.scheme != "https"
-        or not parsed.hostname
-        or not parsed.hostname.endswith(".databricksapps.com")
-        or parsed.username
-        or parsed.password
-        or parsed.port not in (None, 443)
-        or parsed.path not in ("", "/")
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError("Readiness requires a platform-provided Databricks App HTTPS URL")
-
-
-def verify_assistant(workspace: WorkspaceClient, app_name: str, collection: CollectionOutput) -> None:
-    """Require running compute/application and an authenticated HTTP response for the exact approved collection."""
+def _wait_for_running(workspace: WorkspaceClient, app_name: str) -> App:
     deadline = time.monotonic() + 180
     while True:
         app = workspace.apps.get(app_name)
@@ -132,25 +115,38 @@ def verify_assistant(workspace: WorkspaceClient, app_name: str, collection: Coll
         if compute in (ComputeState.ERROR, ComputeState.STOPPED) or application == ApplicationState.CRASHED:
             raise RuntimeError("Assistant failed to start; inspect App logs and repair the start task")
         if compute == ComputeState.ACTIVE and application == ApplicationState.RUNNING:
-            break
+            return app
         if time.monotonic() >= deadline:
             raise TimeoutError("Assistant did not reach running state within 180 seconds")
         time.sleep(3)
-    url = app.url or ""
-    _check_collection_url(url)
-    # Use owner OAuth through the real Apps proxy; never forge X-Forwarded-User.
-    with httpx.Client(timeout=20, follow_redirects=False) as client:
-        response = client.get(
-            f"{url.rstrip('/')}/api/collection",
-            headers=workspace.config.authenticate(),
-        )
-    response.raise_for_status()
-    payload = response.json()
-    if not isinstance(payload, dict) or (
-        payload.get("run_id") != collection.run_id or payload.get("graph_build_id") != collection.graph_build_id
-    ):
-        raise ValueError("Running App does not expose the collection approved by this orchestration")
-    logger.info("Assistant {} is responsive on the approved collection", app_name)
+
+
+def _ensure_compute_active(workspace: WorkspaceClient, app_name: str, app: App) -> App:
+    deadline = time.monotonic() + 180
+    last_state: ComputeState | None = None
+    while True:
+        if app.pending_deployment:
+            raise ValueError("App has a pending deployment; wait before starting it")
+        state = app.compute_status.state if app.compute_status else None
+        if state != last_state:
+            logger.info("Assistant {} compute state: {}", app_name, state)
+            last_state = state
+        if state == ComputeState.ACTIVE:
+            return app
+        if state == ComputeState.STOPPED:
+            logger.info("Requesting start of assistant {}", app_name)
+            waiter = workspace.apps.start(app_name)
+            logger.info("Start accepted for assistant {}; waiting for ACTIVE compute", app_name)
+            started = waiter.result(timeout=timedelta(minutes=20))
+            if not started.compute_status or started.compute_status.state != ComputeState.ACTIVE:
+                raise RuntimeError("App start did not confirm active compute; deployment must not run")
+            return started
+        if state in (ComputeState.ERROR, ComputeState.DELETING):
+            raise RuntimeError(f"App compute is in {state.value} state; inspect App status before retrying")
+        if time.monotonic() >= deadline:
+            raise TimeoutError("App compute did not reach a startable state within 180 seconds")
+        time.sleep(3)
+        app = workspace.apps.get(app_name)
 
 
 def start_assistant(
@@ -160,23 +156,35 @@ def start_assistant(
     source_code_path: str,
     command: list[str],
     experiment_id: str,
+    *,
+    deploy_revision: bool = False,
 ) -> None:
     """Restart the existing deployment, or deploy Bundle sources once after the first successful setup."""
     app = workspace.apps.get(app_name)
     if app.pending_deployment:
         raise ValueError("App has a pending deployment; wait before starting it")
-    if app.active_deployment:
-        if not app.compute_status or app.compute_status.state != ComputeState.ACTIVE:
-            workspace.apps.start(app_name).result(timeout=timedelta(minutes=20))
-    else:
-        if (
-            not source_code_path.startswith("/Workspace/")
-            or not command
-            or not all(isinstance(part, str) and part for part in command)
-            or not experiment_id.strip()
-        ):
-            raise ValueError("First App deployment requires Bundle workspace sources, command and MLflow experiment ID")
-        workspace.apps.deploy(
+    deployment: AppDeployment | None = None
+    needs_deploy = not app.active_deployment or deploy_revision
+    if needs_deploy and (
+        not source_code_path.startswith("/Workspace/")
+        or not command
+        or not all(isinstance(part, str) and part for part in command)
+        or not experiment_id.strip()
+    ):
+        raise ValueError("App deployment requires Bundle workspace sources, command and MLflow experiment ID")
+    app = _ensure_compute_active(workspace, app_name, app)
+    if needs_deploy:
+        logger.info("Preparing assistant {} deployment after confirming active compute", app_name)
+        for previous in (app.active_deployment, app.pending_deployment):
+            if previous and previous.status and previous.status.state == AppDeploymentState.IN_PROGRESS:
+                if not previous.deployment_id:
+                    raise RuntimeError("In-progress App deployment has no ID")
+                workspace.apps.wait_get_deployment_app_succeeded(
+                    app_name, previous.deployment_id, timeout=timedelta(minutes=20)
+                )
+            elif previous is app.pending_deployment and previous:
+                raise RuntimeError("App has a pending deployment; wait before deploying a new revision")
+        deployment = workspace.apps.deploy(
             app_name,
             AppDeployment(
                 source_code_path=source_code_path,
@@ -194,4 +202,21 @@ def start_assistant(
                 ],
             ),
         ).result(timeout=timedelta(minutes=20))
-    verify_assistant(workspace, app_name, collection)
+        logger.info("Assistant {} deployment completed", app_name)
+    logger.info("Checking assistant {} compute and application status", app_name)
+    if deploy_revision and (not deployment or not deployment.deployment_id):
+        raise RuntimeError("App deployment did not return a deployment ID")
+    running = _wait_for_running(workspace, app_name)
+    if (
+        deploy_revision
+        and deployment
+        and (
+            running.pending_deployment
+            or not running.active_deployment
+            or running.active_deployment.deployment_id != deployment.deployment_id
+        )
+    ):
+        raise RuntimeError("Running App does not have the requested deployment active")
+    logger.warning(
+        "App process is running; collection access, answer and MLflow trace still require human OAuth verification"
+    )

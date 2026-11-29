@@ -6,12 +6,13 @@ import sys
 from types import ModuleType
 from unittest.mock import MagicMock, patch
 
-import httpx
 import pytest
 import yaml
 from databricks.sdk.service.apps import (
     App,
     AppDeployment,
+    AppDeploymentState,
+    AppDeploymentStatus,
     ApplicationState,
     ApplicationStatus,
     ComputeState,
@@ -34,7 +35,6 @@ from autographrs.assistant.orchestration import (
     resolve_collection,
     start_assistant,
     stop_assistant,
-    verify_assistant,
 )
 
 APP = "autographrs-test-dev"
@@ -188,17 +188,21 @@ def test_start_reuses_deployment_or_bootstraps_bundle_sources_with_target_env(ex
     workspace = _workspace()
     app = workspace.apps.get.return_value
     app.compute_status.state = ComputeState.STOPPED
+    workspace.apps.start.return_value.result.return_value = App(
+        name=APP, compute_status=ComputeStatus(state=ComputeState.ACTIVE)
+    )
     if not existing:
         app.active_deployment = None
     command = yaml.safe_load((ROOT / "app.yaml").read_text())["command"]
-    with patch("autographrs.assistant.orchestration.verify_assistant") as verify:
+    with patch("autographrs.assistant.orchestration._wait_for_running") as verify:
         start_assistant(workspace, APP, COLLECTION, "/Workspace/bundle/files", command, EXPERIMENT_ID)
     if existing:
         workspace.apps.start.assert_called_once_with(APP)
         workspace.apps.start.return_value.result.assert_called_once()
         workspace.apps.deploy.assert_not_called()
     else:
-        workspace.apps.start.assert_not_called()
+        workspace.apps.start.assert_called_once_with(APP)
+        workspace.apps.start.return_value.result.assert_called_once()
         deployment = workspace.apps.deploy.call_args.args[1]
         assert deployment.source_code_path == "/Workspace/bundle/files"
         assert deployment.command == command
@@ -223,7 +227,7 @@ def test_start_reuses_deployment_or_bootstraps_bundle_sources_with_target_env(ex
             item["name"]: replacements.get(item["value"], item["value"]) for item in bundle_env
         }
         workspace.apps.deploy.return_value.result.assert_called_once()
-    verify.assert_called_once_with(workspace, APP, COLLECTION)
+    verify.assert_called_once_with(workspace, APP)
 
 
 def test_initial_deployment_requires_mlflow_experiment() -> None:
@@ -236,50 +240,154 @@ def test_initial_deployment_requires_mlflow_experiment() -> None:
 
 
 def test_repaired_start_checks_running_app_without_creating_a_second_deployment() -> None:
-    """If start already succeeded remotely, a retry verifies scope instead of duplicating a deployment."""
+    """If start already succeeded remotely, a retry checks status without duplicating a deployment."""
     workspace = _workspace()
-    with patch("autographrs.assistant.orchestration.verify_assistant") as verify:
+    with patch("autographrs.assistant.orchestration._wait_for_running") as verify:
         start_assistant(workspace, APP, COLLECTION, "/Workspace/bundle/files", ["python"], EXPERIMENT_ID)
     workspace.apps.start.assert_not_called()
     workspace.apps.deploy.assert_not_called()
     verify.assert_called_once()
 
 
-@pytest.mark.parametrize("mode", ["ok", "wrong_collection", "forbidden", "crashed", "timeout", "foreign_url"])
-def test_readiness_requires_running_status_and_authenticated_exact_collection(mode: str) -> None:
-    """Compute ACTIVE alone is insufficient; HTTP must prove the manifest was loaded through the platform proxy."""
+def test_release_deploys_new_revision_and_does_not_impersonate_owner() -> None:
+    """Release deploys new sources and checks process status without claiming a user-facing smoke test."""
+    workspace = _workspace()
+    workspace.apps.deploy.return_value.result.return_value = AppDeployment(deployment_id="new")
+    workspace.apps.get.side_effect = [
+        workspace.apps.get.return_value,
+        App(
+            name=APP,
+            active_deployment=AppDeployment(deployment_id="new"),
+            compute_status=ComputeStatus(state=ComputeState.ACTIVE),
+            app_status=ApplicationStatus(state=ApplicationState.RUNNING),
+        ),
+    ]
+    start_assistant(
+        workspace, APP, COLLECTION, "/Workspace/bundle/files", ["python"], EXPERIMENT_ID, deploy_revision=True
+    )
+    workspace.apps.deploy.assert_called_once()
+    workspace.apps.start.assert_not_called()
+    workspace.config.authenticate.assert_not_called()
+
+
+def test_release_starts_stopped_compute_before_deploy() -> None:
+    """Deploying a revision after cutover must restart the stopped compute first."""
+    workspace = _workspace()
+    workspace.apps.get.return_value.compute_status.state = ComputeState.STOPPED
+    workspace.apps.start.return_value.result.return_value = App(
+        name=APP, compute_status=ComputeStatus(state=ComputeState.ACTIVE)
+    )
+    workspace.apps.deploy.return_value.result.return_value = AppDeployment(deployment_id="new")
+
+    def deploy(*args: object, **kwargs: object) -> MagicMock:
+        workspace.apps.start.return_value.result.assert_called_once()
+        workspace.apps.get.return_value.active_deployment = AppDeployment(deployment_id="new")
+        workspace.apps.get.return_value.compute_status.state = ComputeState.ACTIVE
+        return MagicMock(result=MagicMock(return_value=AppDeployment(deployment_id="new")))
+
+    workspace.apps.deploy.side_effect = deploy
+    start_assistant(
+        workspace, APP, COLLECTION, "/Workspace/bundle/files", ["python"], EXPERIMENT_ID, deploy_revision=True
+    )
+    workspace.apps.start.assert_called_once_with(APP)
+    workspace.apps.deploy.assert_called_once()
+
+
+def test_release_fails_when_running_revision_is_not_the_requested_revision() -> None:
+    """A running old revision must not be reported as a successful release."""
+    workspace = _workspace()
+    workspace.apps.deploy.return_value.result.return_value = AppDeployment(deployment_id="new")
+    with pytest.raises(RuntimeError, match="requested deployment"):
+        start_assistant(
+            workspace, APP, COLLECTION, "/Workspace/bundle/files", ["python"], EXPERIMENT_ID, deploy_revision=True
+        )
+
+
+@pytest.mark.parametrize("state", [ComputeState.ERROR, ComputeState.DELETING, None])
+def test_start_never_deploys_without_confirmed_active_compute(state: ComputeState | None) -> None:
+    """Failed or unknown compute must not be treated as ready for deployment."""
+    workspace = _workspace()
+    workspace.apps.get.return_value.compute_status = ComputeStatus(state=state)
+    with (
+        patch("autographrs.assistant.orchestration.time.monotonic", side_effect=[0, 181]),
+        pytest.raises((RuntimeError, TimeoutError)),
+    ):
+        start_assistant(
+            workspace, APP, COLLECTION, "/Workspace/bundle/files", ["python"], EXPERIMENT_ID, deploy_revision=True
+        )
+    workspace.apps.deploy.assert_not_called()
+    workspace.apps.start.assert_not_called()
+
+
+def test_start_waits_for_stopping_compute_before_starting() -> None:
+    """A transient state must settle before issuing start or deploy."""
+    workspace = _workspace()
+    stopping = App(name=APP, compute_status=ComputeStatus(state=ComputeState.STOPPING))
+    stopped = App(name=APP, compute_status=ComputeStatus(state=ComputeState.STOPPED))
+    workspace.apps.get.side_effect = [stopping, stopped]
+    workspace.apps.start.return_value.result.return_value = App(
+        name=APP, compute_status=ComputeStatus(state=ComputeState.ACTIVE)
+    )
+    with (
+        patch("autographrs.assistant.orchestration.time.sleep"),
+        patch("autographrs.assistant.orchestration._wait_for_running"),
+    ):
+        start_assistant(workspace, APP, COLLECTION, "/Workspace/bundle/files", ["python"], EXPERIMENT_ID)
+    workspace.apps.start.assert_called_once_with(APP)
+    workspace.apps.deploy.assert_called_once()
+
+
+def test_start_rejects_unconfirmed_compute_start() -> None:
+    """Do not deploy when the start waiter does not return ACTIVE."""
+    workspace = _workspace()
+    workspace.apps.get.return_value.compute_status.state = ComputeState.STOPPED
+    workspace.apps.start.return_value.result.return_value = App(
+        name=APP, compute_status=ComputeStatus(state=ComputeState.STOPPED)
+    )
+    with pytest.raises(RuntimeError, match="did not confirm active compute"):
+        start_assistant(
+            workspace, APP, COLLECTION, "/Workspace/bundle/files", ["python"], EXPERIMENT_ID, deploy_revision=True
+        )
+    workspace.apps.deploy.assert_not_called()
+
+
+def test_new_deployment_waits_for_deployment_triggered_by_start() -> None:
+    """A start-triggered deployment must finish before submitting the Bundle snapshot."""
+    workspace = _workspace()
+    workspace.apps.get.return_value.compute_status.state = ComputeState.STOPPED
+    workspace.apps.get.return_value.active_deployment = None
+    workspace.apps.start.return_value.result.return_value = App(
+        name=APP,
+        compute_status=ComputeStatus(state=ComputeState.ACTIVE),
+        pending_deployment=AppDeployment(
+            deployment_id="startup", status=AppDeploymentStatus(state=AppDeploymentState.IN_PROGRESS)
+        ),
+    )
+
+    def deploy(*args: object, **kwargs: object) -> MagicMock:
+        workspace.apps.wait_get_deployment_app_succeeded.assert_called_once()
+        return MagicMock()
+
+    workspace.apps.deploy.side_effect = deploy
+    with patch("autographrs.assistant.orchestration._wait_for_running"):
+        start_assistant(workspace, APP, COLLECTION, "/Workspace/bundle/files", ["python"], EXPERIMENT_ID)
+
+
+@pytest.mark.parametrize("mode", ["ok", "crashed", "timeout"])
+def test_start_checks_running_status_without_http_request(mode: str) -> None:
+    """Readiness requires ACTIVE compute and RUNNING application without job OAuth."""
     workspace = _workspace()
     if mode == "crashed":
         workspace.apps.get.return_value.app_status.state = ApplicationState.CRASHED
     elif mode == "timeout":
         workspace.apps.get.return_value.app_status.state = ApplicationState.DEPLOYING
-    elif mode == "foreign_url":
-        workspace.apps.get.return_value.url = "https://other.example"
-    payload = COLLECTION.model_dump()
-    if mode == "wrong_collection":
-        payload["graph_build_id"] = "different"
-    response = httpx.Response(
-        403 if mode == "forbidden" else 200,
-        json=payload,
-        request=httpx.Request("GET", f"{URL}/api/collection"),
-    )
-    with (
-        patch("autographrs.assistant.orchestration.httpx.Client") as clients,
-        patch("autographrs.assistant.orchestration.time.monotonic", side_effect=[0, 181]),
-    ):
-        client = clients.return_value.__enter__.return_value
-        client.get.return_value = response
+    with patch("autographrs.assistant.orchestration.time.monotonic", side_effect=[0, 0, 181]):
         if mode == "ok":
-            verify_assistant(workspace, APP, COLLECTION)
-            client.get.assert_called_once_with(
-                f"{URL}/api/collection",
-                headers=workspace.config.authenticate.return_value,
-            )
+            start_assistant(workspace, APP, COLLECTION, "/Workspace/bundle/files", ["python"], EXPERIMENT_ID)
         else:
-            with pytest.raises((ValueError, RuntimeError, TimeoutError, httpx.HTTPStatusError)):
-                verify_assistant(workspace, APP, COLLECTION)
-        if mode == "foreign_url":
-            workspace.config.authenticate.assert_not_called()
+            with pytest.raises((RuntimeError, TimeoutError)):
+                start_assistant(workspace, APP, COLLECTION, "/Workspace/bundle/files", ["python"], EXPERIMENT_ID)
+    workspace.config.authenticate.assert_not_called()
 
 
 def test_orchestrator_bundle_reuses_jobs_and_only_stops_after_handoff() -> None:
@@ -347,6 +455,7 @@ def test_shutdown_bundle_runs_only_stop_at_italian_local_hours() -> None:
 
 def test_handoff_notebook_publishes_values_and_lifecycle_notebook_dispatches(
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Exercise deployed notebook wrappers, not just their helper functions."""
     dbutils = MagicMock()
@@ -373,6 +482,7 @@ def test_handoff_notebook_publishes_values_and_lifecycle_notebook_dispatches(
         "graph_build_id": COLLECTION.graph_build_id,
         "source_code_path": "/Workspace/bundle/files",
         "experiment_id": EXPERIMENT_ID,
+        "deploy_revision": "false",
     }
     dbutils.widgets.get.side_effect = values.__getitem__
     monkeypatch.chdir(ROOT / "resources" / "deployment_notebooks")
@@ -393,3 +503,7 @@ def test_handoff_notebook_publishes_values_and_lifecycle_notebook_dispatches(
         with pytest.raises(ValueError, match="action"):
             runpy.run_path(str(ROOT / "resources" / "deployment_notebooks" / "assistant_lifecycle.py"))
     assert stop.call_args.args[1] == APP
+    output = capsys.readouterr().out
+    assert "notebook execution started; importing dependencies" in output
+    assert "dependencies loaded; reading parameters" in output
+    assert "Assistant lifecycle: calling start" in output

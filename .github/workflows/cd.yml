@@ -1,0 +1,62 @@
+name: CD
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: Production collection topic
+        required: true
+        default: "neuroscience, cognition"
+        type: string
+      num_papers:
+        description: Number of papers
+        required: true
+        default: "10"
+        type: string
+      ranking_criteria:
+        description: Paper selection criterion
+        required: true
+        type: choice
+        options:
+          - relevance
+          - lastUpdatedDate
+          - submittedDate
+        default: relevance
+      criteria_date:
+        description: Optional date filter
+        required: false
+        type: string
+      categories:
+        description: Optional arXiv categories
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: databricks-release
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  acc:
+    needs: ci
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      target: acc
+
+  prd:
+    needs: acc
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      target: prd
+      topic: ${{ inputs.topic }}
+      num_papers: ${{ inputs.num_papers }}
+      ranking_criteria: ${{ inputs.ranking_criteria }}
+      criteria_date: ${{ inputs.criteria_date }}
+      categories: ${{ inputs.categories }}
