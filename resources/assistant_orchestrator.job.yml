@@ -19,6 +19,8 @@ resources:
           default: ""
         - name: categories
           default: ""
+        - name: deploy_revision
+          default: "false"
       environments:
         - environment_key: default
           spec:
@@ -73,7 +75,7 @@ resources:
           depends_on:
             - task_key: configure_assistant
           environment_key: default
-          timeout_seconds: 1800
+          timeout_seconds: 5400
           notebook_task:
             notebook_path: deployment_notebooks/assistant_lifecycle.py
             base_parameters:
@@ -82,5 +84,6 @@ resources:
               env: "{{job.parameters.env}}"
               source_code_path: ${workspace.file_path}
               experiment_id: ${var.assistant_experiment_id}
+              deploy_revision: "{{job.parameters.deploy_revision}}"
               run_id: "{{tasks.resolve_collection.values.run_id}}"
               graph_build_id: "{{tasks.resolve_collection.values.graph_build_id}}"

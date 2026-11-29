@@ -45,7 +45,7 @@ class SqlReader:
 
     def read(self, statement: str, parameters: dict[str, str] | None = None, limit: int = 100) -> list[dict]:
         """Return JSON payload rows, never silently accept truncation or partial result chunks."""
-        if not statement.lstrip().upper().startswith("SELECT ") or not 1 <= limit <= 100:
+        if not statement.lstrip().upper().startswith("SELECT ") or not 1 <= limit <= 500:
             raise ValueError("Interactive SQL requires a bounded SELECT")
         workspace = self.workspace_provider() if self.workspace_provider is not None else self.workspace
         response = workspace.statement_execution.execute_statement(

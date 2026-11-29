@@ -15,6 +15,8 @@ HTML = (
 <header><div class="brand"><span class="logo" aria-hidden="true">AG</span><div><h1>AutoGraph</h1>
 <p id="scope">Caricamento raccolta...</p></div></div>
 <button id="reset" type="button" title="Nuova conversazione">Nuova chat</button></header>
+<nav class="tabs" aria-label="Sezioni"><button id="tab-chat" type="button" aria-selected="true">Chat</button>
+<button id="tab-graph" type="button" aria-selected="false">Graph explorer</button></nav>
 <main id="scroller"><section id="conversation" aria-live="polite">
 <div id="welcome"><h2>Esplora la tua raccolta di paper</h2>
 <p>Fai domande in linguaggio naturale sui paper acquisiti da arXiv e sui lavori che citano:
@@ -22,7 +24,25 @@ trova articoli per argomento, scopri quelli simili, esplora citazioni e riferime
 <div id="examples">"""
     + "".join(f'<button type="button" class="example">{question}</button>' for question in EXAMPLES)
     + """</div></div></section></main>
-<footer><form id="chat"><label for="question" class="sr-only">Domanda sulla raccolta</label>
+<section id="graph-view" hidden aria-label="Graph explorer">
+<form id="graph-form" class="graph-controls">
+<label>Cerca <input id="graph-query" maxlength="200" placeholder="Titolo, autore o tag"></label>
+<label>Tipo <select id="graph-kind"><option value="all">Tutti</option><option value="selected">Selezionati</option>
+<option value="external">Esterni</option><option value="unresolved">Non identificati</option></select></label>
+<label>k <input id="graph-k" type="number" min="1" max="20" value="5"></label>
+<button type="submit">Mostra</button><button type="button" id="graph-next" hidden>Pagina successiva</button>
+</form><div class="graph-controls">
+<label>Relazione <select id="graph-relation"><option value="similarity" selected>Similarità</option>
+<option value="citation">Citazioni</option><option value="tag">Tag condivisi</option></select></label>
+<span><b class="legend-selected">●</b> selezionati · <b class="legend-external">●</b> esterni ·
+<b class="legend-unresolved">●</b> non identificati</span>
+</div>
+<p id="graph-status" role="status">Apri l'explorer per caricare il grafo.</p>
+<div class="graph-layout"><canvas id="graph-canvas" aria-label="Grafo interattivo"></canvas>
+<aside id="graph-detail"><h3>Esplora i paper</h3><p>Seleziona un nodo nel grafo o nell'elenco.</p>
+<details open><summary>Elenco nodi</summary><div id="graph-list"></div></details></aside></div>
+</section>
+<footer id="chat-footer"><form id="chat"><label for="question" class="sr-only">Domanda sulla raccolta</label>
 <textarea id="question" required maxlength="8000" rows="1" placeholder="Chiedi qualcosa sulla raccolta..."></textarea>
 <button id="send" type="submit" aria-label="Invia"><svg viewBox="0 0 24 24" aria-hidden="true">
 <path d="M3 20.5 21 12 3 3.5 3 10l12 2-12 2z"/></svg></button></form>
@@ -86,7 +106,26 @@ max-height:12rem;padding:.4rem 0}
 display:grid;place-items:center}#send svg{width:1.1rem;height:1.1rem;fill:#fff}
 #send:disabled{opacity:.4;cursor:default}
 .disclaimer{text-align:center;color:var(--muted);font-size:.72rem;margin:.5rem 0 0}
-.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}"""
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+[hidden]{display:none!important}.tabs{display:flex;gap:.5rem;padding:.4rem 1.25rem;border-bottom:1px solid var(--line)}
+.tabs button,.graph-controls button{background:var(--panel);color:var(--text);border:1px solid var(--line);
+border-radius:8px;padding:.4rem .8rem;cursor:pointer}.tabs button[aria-selected=true]{border-color:var(--accent)}
+#graph-view{flex:1;min-height:0;display:flex;flex-direction:column;padding:.8rem 1.25rem;gap:.6rem}
+.graph-controls{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap}
+.graph-controls input,.graph-controls select{background:var(--panel);color:var(--text);border:1px solid var(--line);
+border-radius:6px;padding:.35rem}.graph-controls input[type=number]{width:4.2rem}
+.graph-controls label{white-space:nowrap}#graph-status{color:var(--muted);font-size:.82rem;margin:0}
+.graph-layout{display:flex;gap:.75rem;flex:1;min-height:0}
+#graph-canvas{flex:1;min-width:0;min-height:220px;border:1px solid var(--line);border-radius:10px;
+background:var(--panel);touch-action:none;cursor:grab}
+#graph-detail{width:20rem;max-width:40%;overflow:auto;background:var(--panel);border:1px solid var(--line);
+border-radius:10px;padding:.8rem;overflow-wrap:anywhere}#graph-detail h3{margin-top:0}
+#graph-detail a{color:var(--accent)}#graph-list{max-height:12rem;overflow:auto}
+#graph-list button{display:block;width:100%;text-align:left;background:none;color:var(--text);
+border:0;padding:.3rem;cursor:pointer}#graph-list button:hover{color:var(--accent)}
+.legend-selected{color:#4f8cff}.legend-external{color:#49bd9c}.legend-unresolved{color:#d99b69}
+.legend-citation{color:#a5b4c5}.legend-tag{color:#e6b866}.legend-similarity{color:#9279e7}
+@media(max-width:700px){.graph-layout{flex-direction:column}#graph-detail{width:auto;max-width:none;max-height:35%}}"""
 
 JS = r"""'use strict';
 const history = [];

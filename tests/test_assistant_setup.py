@@ -28,6 +28,8 @@ def test_setup_selects_python_libpq_before_bootstrap(
         "graph_build_id": "build",
         "parent_path": "/Workspace/private",
         "sql_auth": "user",
+        "owner_user_name": "",
+        "manager_principal": "",
     }
     runtime.dbutils.widgets.get.side_effect = values.__getitem__
     bootstrap = ModuleType("autographrs.assistant.bootstrap")
@@ -70,3 +72,35 @@ def test_setup_selects_python_libpq_before_bootstrap(
             grant.assert_called_once_with(
                 kwargs["workspace"], config, values["app_name"], runtime.dbutils.secrets.get.return_value
             )
+
+
+@pytest.mark.parametrize("env", ["acc", "prd"])
+def test_non_dev_setup_rejects_missing_owner_and_manager(env: str) -> None:
+    """Setup cannot silently use the service principal as the human owner outside dev."""
+    psycopg = ModuleType("psycopg")
+    psycopg.pq = SimpleNamespace(__impl__="python", version=lambda: 170000)
+    runtime = ModuleType("databricks.sdk.runtime")
+    runtime.dbutils = MagicMock()
+    runtime.spark = MagicMock()
+    values = {
+        "env": env,
+        "app_name": f"autographrs-rtambone-{env}",
+        "run_id": "run",
+        "graph_build_id": "build",
+        "parent_path": "/Workspace/private",
+        "sql_auth": "user",
+        "owner_user_name": "",
+        "manager_principal": "",
+    }
+    runtime.dbutils.widgets.get.side_effect = values.__getitem__
+    bootstrap = ModuleType("autographrs.assistant.bootstrap")
+    bootstrap.configure_assistant = MagicMock()
+    with (
+        patch.dict(
+            sys.modules,
+            {"psycopg": psycopg, "databricks.sdk.runtime": runtime, "autographrs.assistant.bootstrap": bootstrap},
+        ),
+        pytest.raises(ValueError, match="explicit owner"),
+    ):
+        runpy.run_path(str(ROOT / "resources" / "deployment_notebooks" / "setup_assistant.py"))
+    bootstrap.configure_assistant.assert_not_called()
