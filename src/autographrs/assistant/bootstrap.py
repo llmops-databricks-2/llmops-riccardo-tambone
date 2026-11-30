@@ -57,24 +57,24 @@ def genie_definition(papers: str, citations: str, nodes: str) -> str:
     examples = [
         (
             "example-count",
-            "Quanti paper ci sono nella raccolta?",
+            "How many papers are in the collection?",
             f"SELECT COUNT(*) AS papers FROM {papers}",
         ),
         (
             "example-kinds",
-            "Quanti nodi ci sono nel grafo per tipo?",
+            "How many graph nodes are there by type?",
             f"SELECT kind, COUNT(*) AS nodes FROM {nodes} GROUP BY kind ORDER BY kind",
         ),
         (
             "example-cited",
-            "Quali lavori sono più citati nella raccolta?",
+            "Which works are most cited within the collection?",
             f"SELECT n.node_id, n.title, n.kind, COUNT(*) AS citing_selected_papers FROM {citations} e "
             f"JOIN {nodes} n ON e.target_id = n.node_id "
             "GROUP BY n.node_id, n.title, n.kind ORDER BY citing_selected_papers DESC LIMIT 10",
         ),
         (
             "example-topic-cited",
-            "Qual è il lavoro su EEG più citato nella raccolta?",
+            "Which work about EEG is most cited within the collection?",
             f"SELECT n.node_id, n.title, n.kind, COUNT(*) AS citing_selected_papers FROM {citations} e "
             f"JOIN {nodes} n ON e.target_id = n.node_id "
             "WHERE n.title ILIKE '%EEG%' OR n.abstract ILIKE '%EEG%' OR exists(n.tags, t -> t ILIKE '%EEG%') "
@@ -86,7 +86,10 @@ def genie_definition(papers: str, citations: str, nodes: str) -> str:
             "version": 2,
             "config": {
                 "sample_questions": [
-                    {"id": key("sample"), "question": ["Quali lavori ricevono più citazioni nella raccolta?"]},
+                    {
+                        "id": key("sample"),
+                        "question": ["Which works receive the most citations within the collection?"],
+                    },
                 ]
             },
             "data_sources": {"tables": [{"identifier": name} for name in sorted((papers, citations, nodes))]},

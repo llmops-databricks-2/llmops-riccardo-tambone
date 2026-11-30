@@ -56,6 +56,14 @@ jobs:
         run: databricks bundle validate --target "$TARGET"
       - name: Deploy bundle resources
         run: databricks bundle deploy --target "$TARGET"
+      - name: Grant read access to deployed files
+        run: |
+          set -o pipefail
+          file_path="$(databricks bundle validate --target "$TARGET" --output json | jq -er '.workspace.file_path')"
+          directory_id="$(databricks workspace get-status "$file_path" --output json | jq -er 'select(.object_type == "DIRECTORY") | .object_id')"
+          acl="$(jq -cn --arg owner "$BUNDLE_VAR_assistant_owner" \
+            '{access_control_list: [{user_name: $owner, permission_level: "CAN_READ"}]}')"
+          databricks permissions update directories "$directory_id" --json "$acl"
       - name: Refresh and start production assistant
         if: ${{ inputs.target == 'prd' }}
         env:

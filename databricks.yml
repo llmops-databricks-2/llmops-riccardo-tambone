@@ -13,6 +13,14 @@ variables:
   assistant_owner:
     description: Human workspace user authorized to manage and use the assistant in acc/prd.
     default: ""
+  monitoring_catalog:
+    description: Environment-specific catalog containing the course trace tables.
+  monitoring_schema:
+    description: Schema containing the course trace tables.
+    default: riccardo_tambone
+  monitoring_warehouse:
+    description: SQL warehouse used by the monitoring dashboard and MLflow trace retrieval.
+    default: cbb5a7d4b7979574
 
 # The course package is built as a wheel and installed in every job environment.
 artifacts:
@@ -36,6 +44,7 @@ targets:
     mode: development
     variables:
       assistant_experiment_id: "244896477021790"
+      monitoring_catalog: llmops_dev
     resources:
       apps:
         bibliographic_assistant:
@@ -54,12 +63,43 @@ targets:
   acc:
     variables:
       assistant_experiment_id: "244896477021794"
+      monitoring_catalog: llmops_acc
     resources:
       apps:
         bibliographic_assistant:
           permissions:
             - service_principal_name: ${var.assistant_deploy_principal}
               level: CAN_MANAGE
+      jobs:
+        evaluate_assistant:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_MANAGE_RUN
+        hello:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_VIEW
+        ingest_papers:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_VIEW
+        setup_assistant:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_VIEW
+        refresh_assistant:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_VIEW
+        shutdown_assistant:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_VIEW
+      dashboards:
+        assistant_monitoring:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_RUN
     workspace:
       host: https://dbc-e81ca4d2-f6bd.cloud.databricks.com
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.target}/${bundle.name}
@@ -68,12 +108,43 @@ targets:
   prd:
     variables:
       assistant_experiment_id: "244896477021798"
+      monitoring_catalog: llmops_prd
     resources:
       apps:
         bibliographic_assistant:
           permissions:
             - service_principal_name: ${var.assistant_deploy_principal}
               level: CAN_MANAGE
+      jobs:
+        evaluate_assistant:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_MANAGE_RUN
+        hello:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_VIEW
+        ingest_papers:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_VIEW
+        setup_assistant:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_VIEW
+        refresh_assistant:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_VIEW
+        shutdown_assistant:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_VIEW
+      dashboards:
+        assistant_monitoring:
+          permissions:
+            - user_name: ${var.assistant_owner}
+              level: CAN_RUN
     workspace:
       host: https://dbc-e81ca4d2-f6bd.cloud.databricks.com
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.target}/${bundle.name}

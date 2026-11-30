@@ -1,0 +1,31 @@
+resources:
+  dashboards:
+    assistant_monitoring:
+      display_name: "[${bundle.target}] AutoGraph monitoring"
+      file_path: dashboards/assistant_monitoring.lvdash.json
+      warehouse_id: ${var.monitoring_warehouse}
+      dataset_catalog: ${var.monitoring_catalog}
+      dataset_schema: ${var.monitoring_schema}
+  jobs:
+    evaluate_assistant:
+      name: evaluate-autographrs-assistant-${bundle.target}
+      budget_policy_id: "891ab3b2-3b04-3ccb-8359-9327a16ef424"
+      max_concurrent_runs: 1
+      parameters:
+        - name: max_traces
+          default: "10"
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ../dist/*.whl
+      tasks:
+        - task_key: evaluate
+          environment_key: default
+          notebook_task:
+            notebook_path: deployment_notebooks/evaluate_assistant.py
+            base_parameters:
+              env: ${bundle.target}
+              max_traces: "{{job.parameters.max_traces}}"
+              experiment_id: ${var.assistant_experiment_id}

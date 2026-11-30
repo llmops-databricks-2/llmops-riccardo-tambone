@@ -2,8 +2,8 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "AutoGraphRS Runtime Architecture",
-    "subtitle": "Committed batch-ingestion and citation-graph path",
+    "title": "AutoGraphRS Architecture",
+    "subtitle": "Private assistant and reproducible research-data pipeline",
     "locale": "en",
     "output": ".archify/architecture-autograph-rs-20261030-090332/autograph-rs-architecture.html",
     "visual_preset": "blueprint",
@@ -12,149 +12,74 @@
       "url": "https://github.com/llmops-databricks-2/llmops-riccardo-tambone.git",
       "provider": "github",
       "link_mode": "web",
-      "revision": "3ff9c912ba2ddec05cb80a7b00562e9710c584e0"
+      "revision": "2fd6ed1d12386a8ff18e02d39c4cd77aea94b783"
     }
   },
   "components": [
     {
-      "id": "job",
-      "type": "cloud",
-      "label": "Databricks Job",
-      "sublabel": "job-autograph-pipeline",
-      "tag": "Databricks",
-      "pos": [40, 310],
-      "size": [132, 64],
-      "sources": [
-        {
-          "path": "resources/autograph_pipeline.job.yml",
-          "line": 6,
-          "end_line": 20
-        },
-        {
-          "path": "resources/autograph_pipeline.job.yml",
-          "line": 33,
-          "end_line": 64
-        }
-      ]
-    },
-    {
-      "id": "notebooks",
-      "type": "backend",
-      "label": "Notebook Tasks",
-      "sublabel": "ingest + graph",
-      "tag": "Databricks",
-      "pos": [230, 310],
-      "size": [150, 64],
-      "sources": [
-        {
-          "path": "resources/deployment_notebooks/ingest_papers.py",
-          "line": 8,
-          "end_line": 42
-        },
-        {
-          "path": "resources/deployment_notebooks/build_graph.py",
-          "line": 6,
-          "end_line": 26
-        }
-      ]
-    },
-    {
-      "id": "coordinator",
-      "type": "backend",
-      "label": "Ingestion Coordinator",
-      "sublabel": "run_ingestion",
-      "tag": "AutoGraphRS",
-      "pos": [455, 310],
-      "size": [165, 64],
-      "sources": [
-        {
-          "path": "src/autographrs/pipeline.py",
-          "line": 16,
-          "end_line": 92
-        },
-        {
-          "path": "src/autographrs/storage/delta.py",
-          "line": 569,
-          "end_line": 665
-        }
-      ]
-    },
-    {
-      "id": "arxiv_adapter",
-      "type": "backend",
-      "label": "arXiv Adapter",
-      "sublabel": "search + PDF download",
-      "tag": "AutoGraphRS",
-      "pos": [700, 310],
-      "size": [145, 64],
-      "sources": [
-        {
-          "path": "src/autographrs/sources/arxiv.py",
-          "line": 144,
-          "end_line": 202
-        },
-        {
-          "path": "src/autographrs/sources/arxiv.py",
-          "line": 215,
-          "end_line": 257
-        }
-      ]
-    },
-    {
-      "id": "arxiv_api",
+      "id": "researcher",
       "type": "external",
-      "label": "arXiv API",
-      "sublabel": "search + PDF endpoint",
-      "tag": "External",
-      "pos": [1025, 310],
-      "size": [145, 64],
-      "sources": [
-        {
-          "path": "src/autographrs/sources/arxiv.py",
-          "line": 159,
-          "end_line": 202
-        },
-        {
-          "path": "src/autographrs/sources/arxiv.py",
-          "line": 247,
-          "end_line": 257
-        }
-      ]
+      "label": "Researcher",
+      "sublabel": "question or topic",
+      "tag": "User",
+      "pos": [40, 350],
+      "size": [138, 68]
     },
     {
-      "id": "enrichment",
-      "type": "backend",
-      "label": "Enrichment Stage",
-      "sublabel": "LLM tags + bibliography",
-      "tag": "AutoGraphRS",
-      "pos": [455, 510],
-      "size": [165, 64],
-      "sources": [
-        {
-          "path": "src/autographrs/storage/delta.py",
-          "line": 505,
-          "end_line": 567
-        },
-        {
-          "path": "src/autographrs/enrichment/tagger.py",
-          "line": 184,
-          "end_line": 242
-        },
-        {
-          "path": "src/autographrs/enrichment/citation_service.py",
-          "line": 10,
-          "end_line": 46
-        }
-      ]
-    },
-    {
-      "id": "ai_gateway",
+      "id": "app",
       "type": "cloud",
-      "label": "Databricks AI Gateway",
-      "sublabel": "workspace-hosted chat API",
-      "tag": "Managed service",
-      "pos": [720, 430],
-      "size": [155, 64],
+      "label": "Databricks App",
+      "sublabel": "assistant UI + API",
+      "tag": "Databricks",
+      "pos": [240, 350],
+      "size": [158, 68],
+      "sources": [
+        {
+          "path": "resources/bibliographic_assistant.yml",
+          "line": 1,
+          "end_line": 13
+        },
+        {
+          "path": "resources/bibliographic_assistant.yml",
+          "line": 17,
+          "end_line": 29
+        }
+      ]
+    },
+    {
+      "id": "assistant",
+      "type": "backend",
+      "label": "Assistant + Tools",
+      "sublabel": "bounded, read-only collection access",
+      "tag": "AutoGraphRS",
+      "pos": [470, 350],
+      "size": [180, 70],
+      "sources": [
+        {
+          "path": "src/autographrs/assistant/agent.py",
+          "line": 84,
+          "end_line": 101
+        },
+        {
+          "path": "src/autographrs/assistant/tools.py",
+          "line": 51,
+          "end_line": 120
+        },
+        {
+          "path": "src/autographrs/assistant/tools.py",
+          "line": 140,
+          "end_line": 176
+        }
+      ]
+    },
+    {
+      "id": "gateway",
+      "type": "cloud",
+      "label": "AI Gateway",
+      "sublabel": "chat + embedding models",
+      "tag": "Databricks",
+      "pos": [700, 160],
+      "size": [165, 68],
       "sources": [
         {
           "path": "src/autographrs/enrichment/llm.py",
@@ -162,87 +87,155 @@
           "end_line": 30
         },
         {
-          "path": "src/autographrs/enrichment/tagger.py",
-          "line": 207,
-          "end_line": 229
+          "path": "src/autographrs/embeddings/gateway.py",
+          "line": 10,
+          "end_line": 35
         }
       ]
     },
     {
-      "id": "citation_apis",
-      "type": "external",
-      "label": "Citation Indexes",
-      "sublabel": "Scholar; OpenAlex fallback",
-      "tag": "External",
-      "pos": [1025, 510],
-      "size": [155, 64],
+      "id": "lakebase",
+      "type": "database",
+      "label": "Lakebase pgvector",
+      "sublabel": "snapshot HNSW search",
+      "tag": "Databricks",
+      "pos": [930, 350],
+      "size": [170, 68],
       "sources": [
+        {
+          "path": "src/autographrs/embeddings/lakebase.py",
+          "line": 129,
+          "end_line": 147
+        },
+        {
+          "path": "src/autographrs/embeddings/lakebase.py",
+          "line": 230,
+          "end_line": 246
+        },
+        {
+          "path": "src/autographrs/assistant/tools.py",
+          "line": 140,
+          "end_line": 176
+        }
+      ]
+    },
+    {
+      "id": "genie",
+      "type": "cloud",
+      "label": "Genie MCP",
+      "sublabel": "aggregate collection analytics",
+      "tag": "Databricks",
+      "pos": [700, 530],
+      "size": [170, 68],
+      "sources": [
+        {
+          "path": "src/autographrs/assistant/genie.py",
+          "line": 30,
+          "end_line": 92
+        },
+        {
+          "path": "src/autographrs/assistant/tools.py",
+          "line": 292,
+          "end_line": 303
+        }
+      ]
+    },
+    {
+      "id": "catalog",
+      "type": "database",
+      "label": "Unity Catalog",
+      "sublabel": "Delta snapshots + PDF Volume",
+      "tag": "Databricks",
+      "pos": [930, 530],
+      "size": [180, 68],
+      "sources": [
+        {
+          "path": "src/autographrs/storage/delta.py",
+          "line": 424,
+          "end_line": 500
+        },
+        {
+          "path": "src/autographrs/graph/storage.py",
+          "line": 56,
+          "end_line": 64
+        },
+        {
+          "path": "src/autographrs/assistant/sql.py",
+          "line": 30,
+          "end_line": 60
+        }
+      ]
+    },
+    {
+      "id": "job",
+      "type": "cloud",
+      "label": "Databricks Job",
+      "sublabel": "job-autograph-pipeline",
+      "tag": "Databricks",
+      "pos": [240, 700],
+      "size": [158, 68],
+      "sources": [
+        {
+          "path": "resources/autograph_pipeline.job.yml",
+          "line": 7,
+          "end_line": 23
+        },
+        {
+          "path": "resources/autograph_pipeline.job.yml",
+          "line": 31,
+          "end_line": 84
+        }
+      ]
+    },
+    {
+      "id": "pipeline_tasks",
+      "type": "backend",
+      "label": "Pipeline Tasks",
+      "sublabel": "ingest → enrich → index → graph",
+      "tag": "AutoGraphRS",
+      "pos": [550, 700],
+      "size": [185, 68],
+      "sources": [
+        {
+          "path": "resources/deployment_notebooks/ingest_papers.py",
+          "line": 8,
+          "end_line": 42
+        },
+        {
+          "path": "resources/deployment_notebooks/prepare_embeddings.py",
+          "line": 5,
+          "end_line": 24
+        },
+        {
+          "path": "resources/deployment_notebooks/publish_search_index.py",
+          "line": 5,
+          "end_line": 24
+        }
+      ]
+    },
+    {
+      "id": "scholarly_apis",
+      "type": "external",
+      "label": "Scholarly APIs",
+      "sublabel": "arXiv · Scholar · OpenAlex",
+      "tag": "External",
+      "pos": [1190, 700],
+      "size": [180, 68],
+      "sources": [
+        {
+          "path": "src/autographrs/sources/arxiv.py",
+          "line": 144,
+          "end_line": 202
+        },
         {
           "path": "src/autographrs/enrichment/citation_service.py",
           "line": 10,
           "end_line": 46
         },
         {
-          "path": "src/autographrs/enrichment/citations.py",
-          "line": 17,
-          "end_line": 20
-        },
-        {
           "path": "src/autographrs/enrichment/openalex.py",
           "line": 22,
           "end_line": 22
-        }
-      ]
-    },
-    {
-      "id": "uc_store",
-      "type": "database",
-      "label": "Unity Catalog Store",
-      "sublabel": "Delta tables + PDF Volume",
-      "tag": "Databricks",
-      "pos": [720, 630],
-      "size": [160, 64],
-      "sources": [
-        {
-          "path": "src/autographrs/storage/delta.py",
-          "line": 175,
-          "end_line": 220
-        },
-        {
-          "path": "src/autographrs/storage/delta.py",
-          "line": 424,
-          "end_line": 441
-        },
-        {
-          "path": "src/autographrs/storage/delta.py",
-          "line": 444,
-          "end_line": 500
-        }
-      ]
-    },
-    {
-      "id": "graph_stage",
-      "type": "backend",
-      "label": "Graph Build + Publish",
-      "sublabel": "CITES snapshot",
-      "tag": "AutoGraphRS",
-      "pos": [230, 630],
-      "size": [165, 64],
-      "sources": [
-        {
-          "path": "resources/deployment_notebooks/build_graph.py",
-          "line": 6,
-          "end_line": 24
-        },
-        {
-          "path": "src/autographrs/graph/builder.py",
-          "line": 16,
-          "end_line": 20
-        },
-        {
-          "path": "src/autographrs/graph/storage.py",
-          "line": 101,
-          "end_line": 136
         }
       ]
     }
@@ -252,107 +245,100 @@
       "kind": "region",
       "label": "Databricks workspace",
       "wraps": [
+        "app",
+        "assistant",
+        "gateway",
+        "lakebase",
+        "genie",
+        "catalog",
         "job",
-        "notebooks",
-        "coordinator",
-        "arxiv_adapter",
-        "enrichment",
-        "ai_gateway",
-        "uc_store",
-        "graph_stage"
+        "pipeline_tasks"
       ],
       "pad": 18
-    },
-    {
-      "kind": "region",
-      "label": "External provider trust boundary",
-      "wraps": [
-        "arxiv_api",
-        "citation_apis"
-      ],
-      "pad": 16
     }
   ],
   "connections": [
     {
+      "from": "researcher",
+      "to": "app",
+      "label": "question",
+      "variant": "emphasis"
+    },
+    {
+      "from": "app",
+      "to": "assistant",
+      "label": "chat request",
+      "variant": "emphasis"
+    },
+    {
+      "from": "assistant",
+      "to": "gateway",
+      "label": "model inference",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "from": "assistant",
+      "to": "lakebase",
+      "label": "semantic retrieval",
+      "variant": "emphasis"
+    },
+    {
+      "from": "assistant",
+      "to": "genie",
+      "label": "aggregate queries",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "from": "assistant",
+      "to": "catalog",
+      "label": "read approved views",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
       "from": "job",
-      "to": "notebooks",
-      "label": "launch tasks",
-      "variant": "emphasis"
+      "to": "pipeline_tasks",
+      "label": "run ordered tasks"
     },
     {
-      "from": "notebooks",
-      "to": "coordinator",
-      "label": "run_ingestion"
+      "from": "pipeline_tasks",
+      "to": "scholarly_apis",
+      "label": "metadata + papers"
     },
     {
-      "from": "coordinator",
-      "to": "arxiv_adapter",
-      "label": "select papers"
-    },
-    {
-      "from": "arxiv_adapter",
-      "to": "arxiv_api",
-      "label": "search + PDF"
-    },
-    {
-      "from": "coordinator",
-      "to": "enrichment",
-      "label": "enrich"
-    },
-    {
-      "from": "enrichment",
-      "to": "ai_gateway",
-      "label": "tool call",
-      "variant": "security"
-    },
-    {
-      "from": "enrichment",
-      "to": "citation_apis",
-      "label": "reference lookup",
-      "variant": "dashed"
-    },
-    {
-      "from": "enrichment",
-      "to": "uc_store",
-      "label": "persist results"
-    },
-    {
-      "from": "notebooks",
-      "to": "graph_stage",
-      "label": "build_graph task"
-    },
-    {
-      "from": "graph_stage",
-      "to": "uc_store",
-      "label": "read run + publish graph",
-      "variant": "emphasis"
+      "from": "pipeline_tasks",
+      "to": "catalog",
+      "label": "write snapshots"
     }
   ],
   "cards": [
     {
       "dot": "cyan",
-      "title": "Task and Request Flow",
+      "title": "Primary Request Path",
       "items": [
-        "The job orders ingest_papers, enrich_bibliography, then build_graph; run_id is passed between tasks.",
-        "Ingestion accepts a topic, count, ranking criterion, optional date/category filters, and environment."
+        "The researcher sends a question to the Databricks App; the bounded agent uses approved tools and returns collection evidence.",
+        "Semantic search embeds the query through AI Gateway and retrieves from the published Lakebase snapshot."
       ]
     },
     {
       "dot": "violet",
-      "title": "Enrichment Behavior",
+      "title": "Batch Data Lifecycle",
       "items": [
-        "The chat model returns structured tags and a short summary through tool calling.",
-        "Semantic Scholar is queried in batch first; OpenAlex is used only when a paper has no Scholar bibliography."
+        "The job orders ingestion, bibliography enrichment, embedding preparation, Lakebase publication, then citation-graph build.",
+        "The same AI Gateway handles batch chat enrichment, document embeddings, and query embeddings.",
+        "Unity Catalog holds paper/enrichment data, graph snapshots, embedding provenance, and PDFs in a Volume."
       ]
     },
     {
       "dot": "emerald",
-      "title": "Persistence and Trust",
+      "title": "Ownership and Trust",
       "items": [
-        "Unity Catalog stores paper and enrichment Delta data plus downloaded PDFs in a Volume.",
-        "Graph publication reads a completed run and writes versioned nodes, edges, and build metadata to separate Delta tables.",
-        "Public scholarly providers sit outside the Databricks workspace boundary."
+        "The workspace boundary contains the App, assistant, scheduled pipeline, AI Gateway, Genie, Unity Catalog, and Lakebase.",
+        "Researchers and scholarly providers are outside that boundary; citations come from indexes, not LLM inference.",
+        "Genie serves aggregate questions; assistant collection tools are read-only and bound to the approved snapshots."
       ]
     }
   ]

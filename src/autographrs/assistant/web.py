@@ -34,6 +34,7 @@ from autographrs.assistant.agent import BibliographicAgent
 from autographrs.assistant.auth import USER_WORKSPACE, is_allowed_owner, user_workspace
 from autographrs.assistant.explorer import ExplorerRequest, explore
 from autographrs.assistant.genie import GenieContractError
+from autographrs.assistant.http_metrics import HttpMetricsMiddleware, create_metrics_provider
 from autographrs.assistant.models import (
     AssistantOperationError,
     AssistantSettings,
@@ -387,6 +388,7 @@ def create_user_app(workspace: WorkspaceClient, tracing: ConversationTracing | N
     lock = asyncio.Lock()
     shutdown = asyncio.Event()
     runner: asyncio.Task[None] | None = None
+    metrics = create_metrics_provider()
 
     async def run_lifespan(candidate: Starlette, ready: asyncio.Future[None]) -> None:
         try:
@@ -408,8 +410,12 @@ def create_user_app(workspace: WorkspaceClient, tracing: ConversationTracing | N
                 if runner is not None:
                     await runner
             finally:
-                if tracing is not None:
-                    await run_in_threadpool(mlflow.flush_trace_async_logging)
+                try:
+                    if tracing is not None:
+                        await run_in_threadpool(mlflow.flush_trace_async_logging)
+                finally:
+                    if metrics is not None:
+                        await run_in_threadpool(metrics[0].shutdown)
 
     async def dispatch(scope: Scope, receive: Receive, send: Send) -> None:
         nonlocal inner, runner
@@ -471,7 +477,8 @@ def create_user_app(workspace: WorkspaceClient, tracing: ConversationTracing | N
         finally:
             USER_WORKSPACE.reset(context)
 
-    return Starlette(routes=[Mount("/", app=dispatch)], lifespan=lifespan)
+    middleware = [Middleware(HttpMetricsMiddleware, duration=metrics[1])] if metrics is not None else []
+    return Starlette(routes=[Mount("/", app=dispatch)], lifespan=lifespan, middleware=middleware)
 
 
 def main() -> None:

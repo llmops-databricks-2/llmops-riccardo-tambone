@@ -293,4 +293,4 @@ def test_bundle_references_course_experiments_and_browser_rotates_session() -> N
         "user_name": "${workspace.current_user.userName}"
     }
     assert "conversation_id: conversationId" in ui.JS and ui.JS.count("crypto.randomUUID()") == 2
-    assert "Le conversazioni sono registrate in MLflow" in ui.HTML
+    assert "Conversations are logged in MLflow" in ui.HTML
