@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\candidate.json",
+    "sha256": "bcb78138fab08a413e1aa073c4ccf6c2936539313e3df390110ee0f63be02eff",
+    "bytes": 10018
+  },
+  "artifact": {
+    "path": "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\autograph-rs-architecture.html",
+    "sha256": "61a46eba7046ff31e521abfada35c4cc771d0d0f88191579ec4a9a01c3869e8f",
+    "bytes": 858639
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\review-6\\autograph-rs-architecture.finalize.json",
+    "summaryReceipt": "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\review-6\\autograph-rs-architecture.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\review-6\\autograph-rs-architecture.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.3.2",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.2",
+    "severity": "normal",
+    "summary": "Includes archify-pr in default installs, adds offline in-page update notices with Agent prompts, speeds slow update checks, and polishes PR diagrams.",
+    "checkedAt": "2026-11-30T10:18:44.985Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.2.0 → 3.3.2. A previous check at 2026-11-30T10:18:44.985Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.2. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:932d915f83fdbf44796cc6b20b085455a763491306e1b8dee92047e11dddc0ea"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 4095,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

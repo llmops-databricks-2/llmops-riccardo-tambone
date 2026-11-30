@@ -3,7 +3,7 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "AutoGraphRS Architecture",
-    "subtitle": "Private assistant and reproducible research-data pipeline",
+    "subtitle": "Private assistant, research-data pipeline, and operational monitoring",
     "locale": "en",
     "output": ".archify/architecture-autograph-rs-20261030-090332/autograph-rs-architecture.html",
     "visual_preset": "blueprint",
@@ -12,7 +12,7 @@
       "url": "https://github.com/llmops-databricks-2/llmops-riccardo-tambone.git",
       "provider": "github",
       "link_mode": "web",
-      "revision": "2fd6ed1d12386a8ff18e02d39c4cd77aea94b783"
+      "revision": "302556679a7ec23ac076c2c3a67ec248f90fcc52"
     }
   },
   "components": [
@@ -167,6 +167,32 @@
       ]
     },
     {
+      "id": "monitoring",
+      "type": "cloud",
+      "label": "Monitoring + Evaluation",
+      "sublabel": "AI/BI dashboard + manual trace judge",
+      "tag": "Databricks",
+      "pos": [1270, 530],
+      "size": [205, 72],
+      "sources": [
+        {
+          "path": "resources/assistant_monitoring.yml",
+          "line": 1,
+          "end_line": 31
+        },
+        {
+          "path": "src/autographrs/assistant/http_metrics.py",
+          "line": 16,
+          "end_line": 58
+        },
+        {
+          "path": "resources/deployment_notebooks/evaluate_assistant.py",
+          "line": 1,
+          "end_line": 55
+        }
+      ]
+    },
+    {
       "id": "job",
       "type": "cloud",
       "label": "Databricks Job",
@@ -184,6 +210,11 @@
           "path": "resources/autograph_pipeline.job.yml",
           "line": 31,
           "end_line": 84
+        },
+        {
+          "path": "resources/assistant_orchestrator.job.yml",
+          "line": 1,
+          "end_line": 80
         }
       ]
     },
@@ -219,7 +250,7 @@
       "label": "Scholarly APIs",
       "sublabel": "arXiv · Scholar · OpenAlex",
       "tag": "External",
-      "pos": [1190, 700],
+      "pos": [1550, 700],
       "size": [180, 68],
       "sources": [
         {
@@ -251,6 +282,7 @@
         "lakebase",
         "genie",
         "catalog",
+        "monitoring",
         "job",
         "pipeline_tasks"
       ],
@@ -312,6 +344,11 @@
       "from": "pipeline_tasks",
       "to": "catalog",
       "label": "write snapshots"
+    },
+    {
+      "from": "catalog",
+      "to": "monitoring",
+      "label": "telemetry tables"
     }
   ],
   "cards": [
@@ -320,7 +357,8 @@
       "title": "Primary Request Path",
       "items": [
         "The researcher sends a question to the Databricks App; the bounded agent uses approved tools and returns collection evidence.",
-        "Semantic search embeds the query through AI Gateway and retrieves from the published Lakebase snapshot."
+        "Semantic search embeds the query through AI Gateway and retrieves from the published Lakebase snapshot; Genie handles aggregate questions.",
+        "The App also exposes read-only tools through MCP and an interactive explorer; similarity and shared-tag links are page-local, not persisted CITES edges."
       ]
     },
     {
@@ -329,16 +367,18 @@
       "items": [
         "The job orders ingestion, bibliography enrichment, embedding preparation, Lakebase publication, then citation-graph build.",
         "The same AI Gateway handles batch chat enrichment, document embeddings, and query embeddings.",
-        "Unity Catalog holds paper/enrichment data, graph snapshots, embedding provenance, and PDFs in a Volume."
+        "Unity Catalog holds paper/enrichment data, graph snapshots, embedding provenance, and PDFs in a Volume.",
+        "The refresh orchestrator resolves the new collection, stops the App, applies its approved collection, then starts or deploys it."
       ]
     },
     {
       "dot": "emerald",
       "title": "Ownership and Trust",
       "items": [
-        "The workspace boundary contains the App, assistant, scheduled pipeline, AI Gateway, Genie, Unity Catalog, and Lakebase.",
+        "The workspace boundary contains the App, assistant, scheduled pipeline, AI Gateway, Genie, Unity Catalog, Lakebase, and monitoring resources.",
         "Researchers and scholarly providers are outside that boundary; citations come from indexes, not LLM inference.",
-        "Genie serves aggregate questions; assistant collection tools are read-only and bound to the approved snapshots."
+        "SQL, Genie, and Gateway calls use authorized user credentials; Lakebase access uses the App identity.",
+        "The App exports telemetry to Unity Catalog; the dashboard reads trace/metric data, and the manual judge scores relevance—not scientific correctness."
       ]
     }
   ]
