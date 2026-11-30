@@ -2,9 +2,14 @@ resources:
   apps:
     bibliographic_assistant:
       name: autographrs-rtambone-${bundle.target}
-      description: "AutoGraph - chat sulla tua raccolta di paper arXiv: cerca per argomento, trova paper simili, esplora citazioni. Es.: \"Quali paper parlano di EEG?\""
+      description: "AutoGraph - chat about your arXiv paper collection: search by topic, find similar papers, and explore citations."
       source_code_path: ..
       budget_policy_id: "891ab3b2-3b04-3ccb-8359-9327a16ef424"
+      telemetry_export_destinations:
+        - unity_catalog:
+            logs_table: ${var.monitoring_catalog}.${var.monitoring_schema}.app_otel_logs
+            metrics_table: ${var.monitoring_catalog}.${var.monitoring_schema}.app_otel_metrics
+            traces_table: ${var.monitoring_catalog}.${var.monitoring_schema}.app_otel_spans
       user_api_scopes:
         - sql
         - genie

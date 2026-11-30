@@ -1,53 +1,60 @@
 """Dependency-free chat interface; Markdown is rendered into DOM nodes, never through innerHTML."""
 
 EXAMPLES = (
-    "Quanti paper ci sono nella raccolta?",
-    "Quali paper parlano di EEG?",
-    "Quali sono i lavori più citati nella raccolta?",
-    "Quali paper sono più simili a quello sulla causalità di Granger?",
+    "How many papers are in the collection?",
+    "Which papers discuss EEG?",
+    "Which works are most cited within the collection?",
+    "Which papers are most similar to the paper on Granger causality?",
 )
 
 HTML = (
     """<!doctype html>
-<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AutoGraph · Assistente bibliografico</title><link rel="stylesheet" href="/ui.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoGraph · Bibliographic assistant</title><link rel="stylesheet" href="/ui.css"></head>
 <body>
 <header><div class="brand"><span class="logo" aria-hidden="true">AG</span><div><h1>AutoGraph</h1>
-<p id="scope">Caricamento raccolta...</p></div></div>
-<button id="reset" type="button" title="Nuova conversazione">Nuova chat</button></header>
-<nav class="tabs" aria-label="Sezioni"><button id="tab-chat" type="button" aria-selected="true">Chat</button>
+<p id="scope">Loading collection...</p></div></div>
+<button id="reset" type="button" title="Start a new conversation">New chat</button></header>
+<nav class="tabs" aria-label="Sections"><button id="tab-chat" type="button" aria-selected="true">Chat</button>
 <button id="tab-graph" type="button" aria-selected="false">Graph explorer</button></nav>
 <main id="scroller"><section id="conversation" aria-live="polite">
-<div id="welcome"><h2>Esplora la tua raccolta di paper</h2>
-<p>Fai domande in linguaggio naturale sui paper acquisiti da arXiv e sui lavori che citano:
-trova articoli per argomento, scopri quelli simili, esplora citazioni e riferimenti.</p>
+<div id="welcome"><h2>Explore your paper collection</h2>
+<p>Ask natural-language questions about papers acquired from arXiv and the works they cite:
+find articles by topic, discover similar papers, and explore citations and references.</p>
 <div id="examples">"""
     + "".join(f'<button type="button" class="example">{question}</button>' for question in EXAMPLES)
     + """</div></div></section></main>
 <section id="graph-view" hidden aria-label="Graph explorer">
 <form id="graph-form" class="graph-controls">
-<label>Cerca <input id="graph-query" maxlength="200" placeholder="Titolo, autore o tag"></label>
-<label>Tipo <select id="graph-kind"><option value="all">Tutti</option><option value="selected">Selezionati</option>
-<option value="external">Esterni</option><option value="unresolved">Non identificati</option></select></label>
-<label>k <input id="graph-k" type="number" min="1" max="20" value="5"></label>
-<button type="submit">Mostra</button><button type="button" id="graph-next" hidden>Pagina successiva</button>
+<label>Search <input id="graph-query" maxlength="200" placeholder="Title, author or tag"></label>
+<label>Type <select id="graph-kind"><option value="all">All</option><option value="selected">Selected</option>
+<option value="external">External</option><option value="unresolved">Unresolved</option></select></label>
+<label>k <input id="graph-k" type="number" min="1" max="5" value="1" required></label>
+<details class="graph-k-help"><summary aria-label="Information about k">i</summary>
+<p>In the similarity view, each paper with an embedding selects up to k other visible papers
+with embeddings, ordered by cosine similarity. An edge appears if either paper selects the other:
+with k=1, a paper can have more than one edge because other papers can also select it.
+There is no minimum similarity threshold: an edge does not imply a citation or necessarily
+mean that the papers are very similar. Papers without embeddings remain visible but have no
+similarity edges.</p></details>
+<button type="submit">Show</button><button type="button" id="graph-next" hidden>Next page</button>
 </form><div class="graph-controls">
-<label>Relazione <select id="graph-relation"><option value="similarity" selected>Similarità</option>
-<option value="citation">Citazioni</option><option value="tag">Tag condivisi</option></select></label>
-<span><b class="legend-selected">●</b> selezionati · <b class="legend-external">●</b> esterni ·
-<b class="legend-unresolved">●</b> non identificati</span>
+<label>Relation <select id="graph-relation"><option value="similarity" selected>Similarity</option>
+<option value="citation">Citations</option><option value="tag">Shared tags</option></select></label>
+<span><b class="legend-selected">●</b> selected · <b class="legend-external">●</b> external ·
+<b class="legend-unresolved">●</b> unresolved</span>
 </div>
-<p id="graph-status" role="status">Apri l'explorer per caricare il grafo.</p>
-<div class="graph-layout"><canvas id="graph-canvas" aria-label="Grafo interattivo"></canvas>
-<aside id="graph-detail"><h3>Esplora i paper</h3><p>Seleziona un nodo nel grafo o nell'elenco.</p>
-<details open><summary>Elenco nodi</summary><div id="graph-list"></div></details></aside></div>
+<p id="graph-status" role="status">Open the explorer to load the graph.</p>
+<div class="graph-layout"><canvas id="graph-canvas" aria-label="Interactive graph"></canvas>
+<aside id="graph-detail"><h3>Explore papers</h3><p>Select a node in the graph or list.</p>
+<details open><summary>Node list</summary><div id="graph-list"></div></details></aside></div>
 </section>
-<footer id="chat-footer"><form id="chat"><label for="question" class="sr-only">Domanda sulla raccolta</label>
-<textarea id="question" required maxlength="8000" rows="1" placeholder="Chiedi qualcosa sulla raccolta..."></textarea>
-<button id="send" type="submit" aria-label="Invia"><svg viewBox="0 0 24 24" aria-hidden="true">
+<footer id="chat-footer"><form id="chat"><label for="question" class="sr-only">Question about the collection</label>
+<textarea id="question" required maxlength="8000" rows="1" placeholder="Ask about the collection..."></textarea>
+<button id="send" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true">
 <path d="M3 20.5 21 12 3 3.5 3 10l12 2-12 2z"/></svg></button></form>
-<p class="disclaimer">Le risposte possono contenere errori: verifica i paper citati. Accesso in sola lettura.
-Le conversazioni sono registrate in MLflow.</p>
+<p class="disclaimer">Answers may contain errors: verify cited papers. Read-only access.
+Conversations are logged in MLflow.</p>
 </footer><script src="/ui.js" defer></script></body></html>"""
 )
 
@@ -114,6 +121,13 @@ border-radius:8px;padding:.4rem .8rem;cursor:pointer}.tabs button[aria-selected=
 .graph-controls{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap}
 .graph-controls input,.graph-controls select{background:var(--panel);color:var(--text);border:1px solid var(--line);
 border-radius:6px;padding:.35rem}.graph-controls input[type=number]{width:4.2rem}
+.graph-k-help{position:relative;margin:0;font-size:inherit;color:var(--text)}
+.graph-k-help summary{display:grid;place-items:center;width:1.3rem;height:1.3rem;border:1px solid var(--muted);
+border-radius:50%;font-size:.8rem;font-weight:700;list-style:none}
+.graph-k-help summary::-webkit-details-marker{display:none}
+.graph-k-help p{position:absolute;z-index:2;top:100%;left:0;width:min(22rem,80vw);margin:.4rem 0 0;
+padding:.7rem;background:var(--panel);border:1px solid var(--line);border-radius:8px;
+box-shadow:0 4px 16px #0004;white-space:normal}
 .graph-controls label{white-space:nowrap}#graph-status{color:var(--muted);font-size:.82rem;margin:0}
 .graph-layout{display:flex;gap:.75rem;flex:1;min-height:0}
 #graph-canvas{flex:1;min-width:0;min-height:220px;border:1px solid var(--line);border-radius:10px;
@@ -251,19 +265,21 @@ function message(role, text) {
 }
 function technical(body, data) {
   const details = el('details');
-  details.append(el('summary', '', 'Dettagli tecnici'));
-  details.append(el('div', '', data.tool_calls + ' chiamate tool · ' + data.tokens + ' token · trace ' + data.trace_id));
-  if (data.mlflow_trace_id) details.append(el('div', '', 'MLflow trace ' + data.mlflow_trace_id + ' · conversazione ' + data.conversation_id));
+  details.append(el('summary', '', 'Technical details'));
+  details.append(el('div', '', data.tool_calls + ' tool calls · ' + data.tokens + ' tokens · trace ' + data.trace_id));
+  if (data.mlflow_trace_id) details.append(el('div', '', 'MLflow trace ' + data.mlflow_trace_id + ' · conversation ' + data.conversation_id));
   if (data.evidence && data.evidence.length) details.append(el('pre', '', JSON.stringify(data.evidence, null, 2)));
   body.append(details);
 }
 function resize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 192) + 'px'; }
 
 fetch('/api/collection').then(async response => {
-  if (!response.ok) throw new Error('Impossibile leggere la raccolta');
+  if (!response.ok) throw new Error('Unable to load the collection');
   const data = await response.json();
   const scope = document.querySelector('#scope');
-  scope.textContent = 'Assistente bibliografico · grafo con ' + data.node_count + ' lavori e ' + data.edge_count + ' citazioni';
+  scope.textContent = 'Bibliographic assistant · graph with ' + data.node_count +
+    ' work' + (data.node_count === 1 ? '' : 's') + ' and ' + data.edge_count +
+    ' citation' + (data.edge_count === 1 ? '' : 's');
   scope.title = 'Run ' + data.run_id + ' · build ' + data.graph_build_id;
 }).catch(error => { document.querySelector('#scope').textContent = error.message; });
 
@@ -281,7 +297,7 @@ async function ask(question) {
     const response = await fetch('/api/chat', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({messages, conversation_id: conversationId})});
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Richiesta fallita');
+    if (!response.ok) throw new Error(data.error || 'Request failed');
     history.push({role: 'user', content: question}, {role: 'assistant', content: data.answer});
     while (history.length > 10 || history.reduce((n, m) => n + m.content.length, 0) > 8000) history.splice(0, 2);
     pending.parentElement.remove();

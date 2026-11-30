@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "startedAt": "2026-11-30T10:18:44.680Z",
+  "specification": {
+    "path": "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\candidate.json",
+    "sha256": "c88e253ad9934eb444012b98d0bcc9620ccaf9cb639f98b27bf26c6ea1fdd7a2",
+    "bytes": 8924
+  },
+  "artifact": {
+    "path": "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\autograph-rs-architecture.html",
+    "sha256": "0304906b75f6ca7d9cf6c8803d24a6bc54f7bb2259e15f34eb1e87fb86fa196b",
+    "bytes": 856658
+  },
+  "stages": {
+    "validate": {
+      "status": "fail",
+      "exitCode": 1,
+      "durationMs": null,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\ric\\.agents\\skills\\archify\\bin\\archify.mjs",
+        "deliver",
+        "architecture",
+        "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\candidate.json",
+        "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\autograph-rs-architecture.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": false,
+        "command": "deliver",
+        "receiptId": "04081443-3a8e-4ff3-984c-cfd6f9fee8c9",
+        "stage": "render",
+        "type": "architecture",
+        "input": "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\candidate.json",
+        "output": "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\autograph-rs-architecture.html",
+        "error": "/components/5/sources/1 requests line 318, but src/autographrs/assistant/tools.py has 303 lines at revision 2fd6ed1d12386a8ff18e02d39c4cd77aea94b783.",
+        "diagnostics": [
+          {
+            "code": "repository-evidence/line-out-of-range",
+            "severity": "error",
+            "message": "/components/5/sources/1 requests line 318, but src/autographrs/assistant/tools.py has 303 lines at revision 2fd6ed1d12386a8ff18e02d39c4cd77aea94b783.",
+            "subject": {
+              "surface": "repository-evidence",
+              "path": "/components/5/sources/1",
+              "diagramType": "architecture",
+              "collection": "components",
+              "nodeId": "genie",
+              "componentId": "genie"
+            },
+            "evidence": {
+              "sourcePath": "src/autographrs/assistant/tools.py",
+              "requestedLine": 318,
+              "lineCount": 303,
+              "revision": "2fd6ed1d12386a8ff18e02d39c4cd77aea94b783"
+            },
+            "supportedFixes": [
+              "use a line range that exists at the pinned revision"
+            ]
+          }
+        ],
+        "provenance": "failed",
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      },
+      "execution": "embedded-in-deliver"
+    },
+    "deliver": {
+      "status": "not-run",
+      "execution": "blocked-by-validate"
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [
+    {
+      "code": "repository-evidence/line-out-of-range",
+      "severity": "error",
+      "message": "/components/5/sources/1 requests line 318, but src/autographrs/assistant/tools.py has 303 lines at revision 2fd6ed1d12386a8ff18e02d39c4cd77aea94b783.",
+      "subject": {
+        "surface": "repository-evidence",
+        "path": "/components/5/sources/1",
+        "diagramType": "architecture",
+        "collection": "components",
+        "nodeId": "genie",
+        "componentId": "genie"
+      },
+      "evidence": {
+        "sourcePath": "src/autographrs/assistant/tools.py",
+        "requestedLine": 318,
+        "lineCount": 303,
+        "revision": "2fd6ed1d12386a8ff18e02d39c4cd77aea94b783"
+      },
+      "supportedFixes": [
+        "use a line range that exists at the pinned revision"
+      ]
+    }
+  ],
+  "evidence": {
+    "receipt": "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\review-2\\autograph-rs-architecture.finalize.json",
+    "summaryReceipt": "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\review-2\\autograph-rs-architecture.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "validate",
+  "finishedAt": "2026-11-30T10:18:45.514Z",
+  "durationMs": 833,
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.3.2",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.2",
+    "severity": "normal",
+    "summary": "Includes archify-pr in default installs, adds offline in-page update notices with Agent prompts, speeds slow update checks, and polishes PR diagrams.",
+    "checkedAt": "2026-11-30T10:18:44.985Z",
+    "source": "network",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.2.0 → 3.3.2. A newer release is available. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.2. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:932d915f83fdbf44796cc6b20b085455a763491306e1b8dee92047e11dddc0ea"
+  }
+}

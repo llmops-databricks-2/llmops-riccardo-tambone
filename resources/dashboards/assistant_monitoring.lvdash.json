@@ -1,0 +1,202 @@
+{
+  "datasets": [
+    {
+      "name": "assistant_traces",
+      "displayName": "AutoGraph traces",
+      "queryLines": [
+        "WITH feedback AS (\n",
+        "  SELECT target_id, lower(try_cast(value AS STRING)) AS score,\n",
+        "    row_number() OVER (PARTITION BY target_id ORDER BY updated_at DESC NULLS LAST, created_at DESC, annotation_id DESC) AS rn\n",
+        "  FROM llmops_otel_annotations\n",
+        "  WHERE target_type = 'TRACE' AND annotation_type = 'FEEDBACK'\n",
+        "    AND name = 'autograph_response_relevance' AND deleted_at IS NULL AND value IS NOT NULL\n",
+        "    AND coalesce(try_cast(metadata:['mlflow.valid'] AS BOOLEAN), true)\n",
+        "    AND lower(try_cast(value AS STRING)) IN ('yes', 'no', 'true', 'false', 'pass', 'fail')\n",
+        ")\n",
+        "SELECT root.trace_id, root.time AS request_time,\n",
+        "  (root.end_time_unix_nano - root.start_time_unix_nano) / 1000000000.0 AS latency_seconds,\n",
+        "  CASE WHEN root.status.code IN ('ERROR', 'STATUS_CODE_ERROR') THEN 1\n",
+        "       WHEN root.status.code IN ('OK', 'STATUS_CODE_OK') THEN 0 END AS has_error,\n",
+        "  try_cast(root.attributes:['autograph.tool_calls'] AS BIGINT) AS tool_calls,\n",
+        "  try_cast(root.attributes:['autograph.total_tokens'] AS BIGINT) AS total_tokens,\n",
+        "  try_cast(root.attributes:['autograph.run_id'] AS STRING) AS collection_run,\n",
+        "  try_cast(root.attributes:['autograph.graph_build_id'] AS STRING) AS graph_build,\n",
+        "  CASE WHEN root.status.code IN ('OK', 'STATUS_CODE_OK') THEN\n",
+        "    CASE WHEN length(trim(get_json_object(try_cast(root.attributes:['mlflow.spanOutputs'] AS STRING), '$.messages[0].content'))) > 0 THEN 1\n",
+        "         WHEN get_json_object(try_cast(root.attributes:['mlflow.spanOutputs'] AS STRING), '$.messages[0].content') IS NOT NULL THEN 0 END END AS response_nonempty,\n",
+        "  CASE WHEN feedback.score IN ('true', 'yes', 'pass') THEN 1\n",
+        "       WHEN feedback.score IN ('false', 'no', 'fail') THEN 0 END AS relevance\n",
+        "FROM llmops_otel_spans root\n",
+        "LEFT JOIN feedback ON feedback.target_id = root.trace_id AND feedback.rn = 1\n",
+        "WHERE root.parent_span_id IS NULL AND root.name = 'autograph.chat'\n",
+        "  AND try_cast(root.attributes:['autograph.app_name'] AS STRING) = concat('autographrs-rtambone-', regexp_replace(current_catalog(), '^llmops_', ''))\n",
+        "  AND try_cast(root.attributes:['mlflow.experimentId'] AS STRING) = CASE current_catalog()\n",
+        "    WHEN 'llmops_dev' THEN '244896477021790' WHEN 'llmops_acc' THEN '244896477021794'\n",
+        "    WHEN 'llmops_prd' THEN '244896477021798' END"
+      ]
+    },
+    {
+      "name": "http_metrics",
+      "displayName": "HTTP App",
+      "queryLines": [
+        "SELECT time AS request_time,\n",
+        "  try_cast(histogram.attributes:['http.route'] AS STRING) AS route,\n",
+        "  try_cast(histogram.attributes:['http.request.method'] AS STRING) AS method,\n",
+        "  try_cast(histogram.attributes:['http.response.status_code'] AS INT) AS status,\n",
+        "  histogram.count AS request_count, histogram.sum AS duration_sum\n",
+        "FROM app_otel_metrics\n",
+        "WHERE name = 'app.http.request.duration'\n",
+        "  AND service_name = concat('autographrs-rtambone-', regexp_replace(current_catalog(), '^llmops_', ''))"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "monitoring",
+      "displayName": "AutoGraph monitoring",
+      "layout": [
+        {
+          "widget": {
+            "name": "heading",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# AutoGraph — monitoring",
+                "Assistant traces, not all HTTP requests. Missing values are not errors. The judge measures relevance only, not correctness.",
+                "[Open Databricks jobs to run the judge manually](https://dbc-e81ca4d2-f6bd.cloud.databricks.com/jobs)"
+              ]
+            }
+          },
+          "position": {"x": 0, "y": 0, "width": 12, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "time_filter",
+            "queries": [
+              {"name": "time_query", "query": {"datasetName": "assistant_traces", "fields": [{"name": "request_time", "expression": "`request_time`"}], "disaggregated": false}},
+              {"name": "http_time_query", "query": {"datasetName": "http_metrics", "fields": [{"name": "request_time", "expression": "`request_time`"}], "disaggregated": false}}
+            ],
+            "spec": {"version": 2, "widgetType": "filter-date-range-picker", "encodings": {"fields": [
+              {"fieldName": "request_time", "displayName": "Trace", "queryName": "time_query"},
+              {"fieldName": "request_time", "displayName": "HTTP", "queryName": "http_time_query"}
+            ]}, "frame": {"showTitle": true, "title": "Time range"}}
+          },
+          "position": {"x": 0, "y": 3, "width": 4, "height": 2}
+        },
+        {
+          "widget": {
+            "name": "summary",
+            "queries": [{
+              "name": "main_query",
+              "query": {
+                "datasetName": "assistant_traces",
+                "fields": [
+                  {"name": "requests", "expression": "COUNT(*)"},
+                  {"name": "errors", "expression": "SUM(`has_error`)"},
+                  {"name": "avg_latency", "expression": "AVG(`latency_seconds`)"},
+                  {"name": "p95_latency", "expression": "PERCENTILE_APPROX(`latency_seconds`, 0.95)"},
+                  {"name": "tokens", "expression": "SUM(`total_tokens`)"},
+                  {"name": "token_coverage", "expression": "COUNT(`total_tokens`)"},
+                  {"name": "nonempty", "expression": "SUM(`response_nonempty`)"},
+                  {"name": "checked_outputs", "expression": "COUNT(`response_nonempty`)"},
+                  {"name": "judged", "expression": "COUNT(`relevance`)"},
+                  {"name": "relevant", "expression": "SUM(`relevance`)"}
+                ],
+                "disaggregated": false
+              }
+            }],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {"columns": [
+                {"fieldName": "requests", "displayName": "Trace"},
+                {"fieldName": "errors", "displayName": "Errors"},
+                {"fieldName": "avg_latency", "displayName": "Mean latency (s)"},
+                {"fieldName": "p95_latency", "displayName": "p95 latency (s)"},
+                {"fieldName": "tokens", "displayName": "Recorded tokens"},
+                {"fieldName": "token_coverage", "displayName": "Traces with tokens"},
+                {"fieldName": "nonempty", "displayName": "Non-empty responses"},
+                {"fieldName": "checked_outputs", "displayName": "Checked responses"},
+                {"fieldName": "judged", "displayName": "Judged"},
+                {"fieldName": "relevant", "displayName": "Relevant"}
+              ]},
+              "frame": {"title": "Summary", "showTitle": true}
+            }
+          },
+          "position": {"x": 0, "y": 5, "width": 12, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "requests_by_day",
+            "queries": [{"name": "main_query", "query": {"datasetName": "assistant_traces", "fields": [
+              {"name": "day", "expression": "DATE_TRUNC('DAY', `request_time`)"},
+              {"name": "requests", "expression": "COUNT(*)"}
+            ], "disaggregated": false}}],
+            "spec": {"version": 3, "widgetType": "bar", "frame": {"showTitle": true, "title": "Traces over time"},
+              "encodings": {"x": {"fieldName": "day", "scale": {"type": "temporal"}}, "y": {"fieldName": "requests", "scale": {"type": "quantitative"}}, "label": {"show": false}}}
+          },
+          "position": {"x": 0, "y": 8, "width": 12, "height": 4}
+        },
+        {
+          "widget": {
+            "name": "trace_details",
+            "queries": [{"name": "main_query", "query": {"datasetName": "assistant_traces", "fields": [
+              {"name": "trace_id", "expression": "`trace_id`"},
+              {"name": "request_time", "expression": "`request_time`"},
+              {"name": "latency_seconds", "expression": "`latency_seconds`"},
+              {"name": "has_error", "expression": "`has_error`"},
+              {"name": "tool_calls", "expression": "`tool_calls`"},
+              {"name": "total_tokens", "expression": "`total_tokens`"},
+              {"name": "response_nonempty", "expression": "`response_nonempty`"},
+              {"name": "relevance", "expression": "`relevance`"},
+              {"name": "collection_run", "expression": "`collection_run`"},
+              {"name": "graph_build", "expression": "`graph_build`"}
+            ], "disaggregated": true}}],
+            "spec": {"version": 2, "widgetType": "table", "encodings": {"columns": [
+              {"fieldName": "trace_id", "displayName": "Trace ID"},
+              {"fieldName": "request_time", "displayName": "Time"},
+              {"fieldName": "latency_seconds", "displayName": "Latency (s)"},
+              {"fieldName": "has_error", "displayName": "Error"},
+              {"fieldName": "tool_calls", "displayName": "Tool calls"},
+              {"fieldName": "total_tokens", "displayName": "Tokens"},
+              {"fieldName": "response_nonempty", "displayName": "Non-empty response"},
+              {"fieldName": "relevance", "displayName": "Relevance"},
+              {"fieldName": "collection_run", "displayName": "Collection run"},
+              {"fieldName": "graph_build", "displayName": "Graph build"}
+            ]}, "frame": {"title": "Trace details", "showTitle": true}}
+          },
+          "position": {"x": 0, "y": 12, "width": 12, "height": 6}
+        },
+        {
+          "widget": {
+            "name": "http_heading",
+            "multilineTextboxSpec": {"lines": [
+              "## HTTP — requests reaching the app",
+              "Requests blocked by the proxy or network are not counted. Metrics are exported periodically and may be delayed or lost."
+            ]}
+          },
+          "position": {"x": 0, "y": 18, "width": 12, "height": 2}
+        },
+        {
+          "widget": {
+            "name": "http_summary",
+            "queries": [{"name": "main_query", "query": {"datasetName": "http_metrics", "fields": [
+              {"name": "route", "expression": "`route`"},
+              {"name": "method", "expression": "`method`"},
+              {"name": "status", "expression": "`status`"},
+              {"name": "requests", "expression": "SUM(`request_count`)"},
+              {"name": "mean_seconds", "expression": "SUM(`duration_sum`) / NULLIF(SUM(`request_count`), 0)"}
+            ], "disaggregated": false}}],
+            "spec": {"version": 2, "widgetType": "table", "encodings": {"columns": [
+              {"fieldName": "route", "displayName": "Route"},
+              {"fieldName": "method", "displayName": "Method"},
+              {"fieldName": "status", "displayName": "HTTP status"},
+              {"fieldName": "requests", "displayName": "Requests"},
+              {"fieldName": "mean_seconds", "displayName": "Mean duration (s)"}
+            ]}, "frame": {"title": "Requests and duration by route and status", "showTitle": true}}
+          },
+          "position": {"x": 0, "y": 20, "width": 12, "height": 5}
+        }
+      ]
+    }
+  ]
+}

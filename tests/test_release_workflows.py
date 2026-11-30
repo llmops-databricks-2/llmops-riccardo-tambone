@@ -40,6 +40,14 @@ def test_manual_release_requires_ci_acceptance_and_production_environment() -> N
     assert "databricks bundle deploy" in commands
     assert "databricks bundle run" in commands and "refresh_assistant" in commands
     assert deploy["steps"][-1]["if"] == "${{ inputs.target == 'prd' }}"
+    folder_step = next(step for step in deploy["steps"] if step["name"] == "Grant read access to deployed files")
+    assert ".workspace.file_path" in folder_step["run"]
+    assert "databricks permissions update directories" in folder_step["run"]
+    assert 'permission_level: "CAN_READ"' in folder_step["run"]
+    assert "$BUNDLE_VAR_assistant_owner" in folder_step["run"]
+    assert deploy["steps"].index(folder_step) > next(
+        index for index, step in enumerate(deploy["steps"]) if step["name"] == "Deploy bundle resources"
+    )
 
 
 def test_targets_grant_app_management_to_correct_principal_type() -> None:
@@ -52,3 +60,20 @@ def test_targets_grant_app_management_to_correct_principal_type() -> None:
     for target in ("acc", "prd"):
         acl = bundle["targets"][target]["resources"]["apps"]["bibliographic_assistant"]["permissions"]
         assert acl == [{"service_principal_name": "${var.assistant_deploy_principal}", "level": "CAN_MANAGE"}]
+
+
+def test_release_jobs_grant_only_evaluation_run_access() -> None:
+    """Only the deliberately invoked evaluation job grants the owner run access."""
+    bundle = _read("databricks.yml")
+    jobs = set()
+    for path in (ROOT / "resources").glob("*.yml"):
+        jobs.update(_read(str(path.relative_to(ROOT))).get("resources", {}).get("jobs", {}))
+    for target in ("acc", "prd"):
+        target_jobs = bundle["targets"][target]["resources"]["jobs"]
+        assert set(target_jobs) == jobs
+        for name, job in target_jobs.items():
+            level = "CAN_MANAGE_RUN" if name == "evaluate_assistant" else "CAN_VIEW"
+            assert job["permissions"] == [{"user_name": "${var.assistant_owner}", "level": level}]
+        assert bundle["targets"][target]["resources"]["dashboards"]["assistant_monitoring"]["permissions"] == [
+            {"user_name": "${var.assistant_owner}", "level": "CAN_RUN"}
+        ]

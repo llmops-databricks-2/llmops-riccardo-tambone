@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "59518094-5b3c-4485-a565-fdf048ff69c7",
+  "receiptId": "f16a9227-06ff-46a1-bdb8-cf325ff5c72e",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
   "input": "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\candidate.json",
   "output": "C:\\Users\\ric\\Documents\\Projects\\llmops-riccardo-tambone\\.archify\\architecture-autograph-rs-20261030-090332\\autograph-rs-architecture.html",
   "specification": {
-    "sha256": "8818eab2b79f6803395d9bce2fce2b63176f99754ebb6397a79474a4c4d2ff26",
-    "bytes": 9150
+    "sha256": "80a4513ca6224338439b36d29205c8476d19a087378aef6624ec04360d5b1f03",
+    "bytes": 10558
   },
   "artifact": {
-    "sha256": "eb5caf51a38868d0bb5ff3cb746c86e91267ced8917f87dd65f18c6321c23fc2",
-    "bytes": 856748
+    "sha256": "985a910ef8db8aed76c0c9df056f18ddd7e78bfeba1529322b0276d8d3f92e6f",
+    "bytes": 859306
   }
 }

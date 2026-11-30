@@ -27,14 +27,19 @@ tabGraph.onclick = () => {
 async function postGraph(url, data) {
   const response = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(data)});
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    throw new Error('Unexpected response from the service (HTTP ' + response.status +
+      '). Check your Databricks session and the app logs.');
+  }
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'Impossibile caricare il grafo');
+  if (!response.ok) throw new Error(result.error || 'Unable to load the graph');
   return result;
 }
 
 async function loadGraph(after, focus = '') {
   const request = ++sequence;
-  graphStatus.textContent = 'Caricamento grafo...';
+  graphStatus.textContent = 'Loading graph...';
   nextPage.disabled = true;
   try {
     const data = await postGraph('/api/graph', {
@@ -45,14 +50,14 @@ async function loadGraph(after, focus = '') {
     if (request !== sequence) return;
     graph = data; pageAfter = after; loaded = true; selectedNode = null;
     nextPage.hidden = !data.next_after; nextPage.disabled = false;
-    const notes = [data.nodes.length + ' nodi in questa pagina'];
-    if (data.focus) notes.push('vicinato per citazioni del paper selezionato');
-    if (after || data.next_after) notes.push('risultati suddivisi in pagine da 500: relazioni solo tra nodi visibili');
-    if (data.neighborhood_truncated) notes.push('vicinato incompleto: limite di esplorazione raggiunto');
-    if (data.citation_truncated) notes.push('citazioni limitate alle prime 500');
-    if (data.tag_truncated) notes.push('archi tag limitati ai primi 2000');
-    if (data.embedding_count !== null) notes.push('similarità coseno tra nodi visibili: ' +
-      data.embedding_count + '/' + data.nodes.length + ' con embedding');
+    const notes = [data.nodes.length + ' node' + (data.nodes.length === 1 ? '' : 's') + ' on this page'];
+    if (data.focus) notes.push('citation neighborhood of the selected paper');
+    if (after || data.next_after) notes.push('pages of 1500 nodes: relations only between visible nodes');
+    if (data.neighborhood_truncated) notes.push('incomplete neighborhood: exploration limit reached');
+    if (data.citation_truncated) notes.push('citations limited to the first 500');
+    if (data.tag_truncated) notes.push('tag edges limited to the first 2000');
+    if (data.embedding_count !== null) notes.push('cosine similarity among visible nodes: ' +
+      data.embedding_count + '/' + data.nodes.length + ' with embeddings');
     graphStatus.textContent = notes.join(' · ');
     positions = data.nodes.map(node => ({...node, x: 0, y: 0, vx: 0, vy: 0}));
     seedLayout();
@@ -60,7 +65,7 @@ async function loadGraph(after, focus = '') {
     showList(); resizeGraph(); animateGraph();
   } catch (error) {
     if (request !== sequence) return;
-    graphStatus.textContent = 'Errore: ' + error.message;
+    graphStatus.textContent = 'Error: ' + error.message;
     nextPage.disabled = false;
   }
 }
@@ -73,8 +78,8 @@ relation.onchange = () => { if (loaded) loadGraph(pageAfter, graph && graph.focu
 
 function showList() {
   selectedNode = null;
-  detail.replaceChildren(el('h3', '', 'Esplora i paper'), el('p', '', 'Seleziona un nodo nel grafo o nell’elenco.'));
-  const listDetails = el('details'); listDetails.open = true; listDetails.append(el('summary', '', 'Elenco nodi'));
+  detail.replaceChildren(el('h3', '', 'Explore papers'), el('p', '', 'Select a node in the graph or list.'));
+  const listDetails = el('details'); listDetails.open = true; listDetails.append(el('summary', '', 'Node list'));
   const list = el('div'); list.id = 'graph-list';
   positions.forEach(node => {
     const button = el('button', '', node.title || node.node_id); button.type = 'button';
@@ -85,44 +90,44 @@ function showList() {
 async function selectNode(node) {
   selectedNode = node.node_id; drawGraph();
   const current = selectedNode;
-  detail.replaceChildren(el('h3', '', node.title), el('p', '', 'Caricamento dettagli...'));
+  detail.replaceChildren(el('h3', '', node.title), el('p', '', 'Loading details...'));
   try {
     const paper = await postGraph('/api/graph/paper', {node_id: node.node_id});
     if (current !== selectedNode) return;
     detail.replaceChildren(el('h3', '', paper.title));
-    detail.append(el('p', '', (paper.authors || []).join(', ') || 'Autori non disponibili'));
+    detail.append(el('p', '', (paper.authors || []).join(', ') || 'Authors unavailable'));
     detail.append(el('p', '', [paper.publication_year, paper.kind].filter(Boolean).join(' · ')));
     if ((paper.tags || []).length) detail.append(el('p', '', 'Tag: ' + paper.tags.join(', ')));
-    detail.append(el('h4', '', 'Abstract'), el('p', '', paper.abstract || 'Non disponibile'));
-    detail.append(el('h4', '', 'Riassunto'), el('p', '', paper.summary || 'Non disponibile'));
+    detail.append(el('h4', '', 'Abstract'), el('p', '', paper.abstract || 'Not available'));
+    detail.append(el('h4', '', 'Summary'), el('p', '', paper.summary || 'Not available'));
     const connections = graph.edges.filter(edge => edge.source === current || edge.target === current);
     if (connections.length) {
-      const section = el('details'); section.append(el('summary', '', 'Collegamenti visibili (' + connections.length + ')'));
+      const section = el('details'); section.append(el('summary', '', 'Visible connections (' + connections.length + ')'));
       const titles = new Map(positions.map(n => [n.node_id, n.title]));
       for (const edge of connections) {
         const other = edge.source === current ? edge.target : edge.source;
         const description = edge.type === 'tag' ? 'Tag: ' + edge.tags.join(', ') :
-          edge.type === 'similarity' ? 'Similarità coseno: ' + edge.score.toFixed(3) :
-          edge.source === current ? 'Cita' : 'Citato da';
+          edge.type === 'similarity' ? 'Cosine similarity: ' + edge.score.toFixed(3) :
+          edge.source === current ? 'Cites' : 'Cited by';
         section.append(el('p', '', description + ' · ' + (titles.get(other) || other)));
       }
       detail.append(section);
     }
-    const expand = el('button', '', 'Esplora citazioni del paper');
+    const expand = el('button', '', 'Explore paper citations');
     expand.type = 'button'; expand.onclick = () => { relation.value = 'citation'; loadGraph('', current); }; detail.append(expand);
     for (const url of paper.urls || []) {
       try {
         const parsed = new URL(url);
         if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') continue;
-        const link = el('a', '', 'Apri fonte'); link.href = parsed.href;
+        const link = el('a', '', 'Open source'); link.href = parsed.href;
         link.target = '_blank'; link.rel = 'noopener noreferrer'; detail.append(link, el('br'));
       } catch (_) { /* Invalid metadata is not a navigable link. */ }
     }
-    const back = el('button', '', 'Torna all’elenco'); back.type = 'button'; back.onclick = showList;
+    const back = el('button', '', 'Back to list'); back.type = 'button'; back.onclick = showList;
     detail.append(back);
   } catch (error) {
-    if (current === selectedNode) detail.replaceChildren(el('p', '', 'Errore: ' + error.message),
-      Object.assign(el('button', '', 'Torna all’elenco'), {onclick: showList}));
+    if (current === selectedNode) detail.replaceChildren(el('p', '', 'Error: ' + error.message),
+      Object.assign(el('button', '', 'Back to list'), {onclick: showList}));
   }
 }
 function resizeGraph() {
@@ -179,12 +184,14 @@ function seedLayout() {
   let x = 0, y = 0, rowHeight = 0;
   const width = Math.max(600, Math.sqrt(positions.length) * 90);
   for (const component of components) {
-    const radius = Math.max(35, Math.sqrt(component.length) * 24);
+    const radius = Math.max(45, Math.sqrt(component.length) * 30 + 35);
     if (x + 2 * radius > width && x > 0) { x = 0; y += rowHeight + 50; rowHeight = 0; }
+    const bounds = {left: x + 10, right: x + 2 * radius - 10, top: y + 10, bottom: y + 2 * radius - 10};
     component.forEach((node, i) => {
       const r = component.length === 1 ? 0 : 20 * Math.sqrt(i);
       node.x = x + radius + Math.cos(i * 2.4) * r;
       node.y = y + radius + Math.sin(i * 2.4) * r;
+      node.bounds = bounds;
     });
     x += 2 * radius + 50; rowHeight = Math.max(rowHeight, 2 * radius);
   }
@@ -192,6 +199,10 @@ function seedLayout() {
     const cx = (Math.min(...positions.map(n => n.x)) + Math.max(...positions.map(n => n.x))) / 2;
     const cy = (Math.min(...positions.map(n => n.y)) + Math.max(...positions.map(n => n.y))) / 2;
     positions.forEach(n => { n.x -= cx; n.y -= cy; });
+    for (const component of components) {
+      const bounds = component[0].bounds;
+      bounds.left -= cx; bounds.right -= cx; bounds.top -= cy; bounds.bottom -= cy;
+    }
   }
 }
 function fitGraph() {
@@ -209,11 +220,22 @@ function animateGraph() {
     if (frame++ >= 120) { if (!interacted) fitGraph(); drawGraph(); return; }
     if (dragging || moved) interacted = true;
     const byId = new Map(positions.map(n => [n.node_id, n]));
-    for (let i = 0; i < positions.length; i++) for (let j = i + 1; j < positions.length; j++) {
-      const a = positions[i], b = positions[j], dx = a.x - b.x || .01, dy = a.y - b.y || .01;
-      const distance = Math.max(10, Math.hypot(dx, dy)), force = Math.min(3, 3000 / (distance * distance));
-      a.vx += dx / distance * force; a.vy += dy / distance * force;
-      b.vx -= dx / distance * force; b.vy -= dy / distance * force;
+    const grid = new Map(), cellSize = 120;
+    for (const a of positions) {
+      const gx = Math.floor(a.x / cellSize), gy = Math.floor(a.y / cellSize);
+      for (let x = gx - 1; x <= gx + 1; x++) for (let y = gy - 1; y <= gy + 1; y++) {
+        for (const b of grid.get(x + ',' + y) || []) {
+          const dx = a.x - b.x || .01, dy = a.y - b.y || .01;
+          const distance = Math.max(10, Math.hypot(dx, dy));
+          if (distance > cellSize) continue;
+          const force = Math.min(3, 3000 / (distance * distance));
+          a.vx += dx / distance * force; a.vy += dy / distance * force;
+          b.vx -= dx / distance * force; b.vy -= dy / distance * force;
+        }
+      }
+      const key = gx + ',' + gy;
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(a);
     }
     for (const edge of graph.edges) {
       const a = byId.get(edge.source), b = byId.get(edge.target);
@@ -225,7 +247,8 @@ function animateGraph() {
     for (const n of positions) {
       if (dragging && dragging.node === n) continue;
       n.vx *= .8; n.vy *= .8;
-      n.x += n.vx; n.y += n.vy;
+      n.x = Math.max(n.bounds.left, Math.min(n.bounds.right, n.x + n.vx));
+      n.y = Math.max(n.bounds.top, Math.min(n.bounds.bottom, n.y + n.vy));
     }
     drawGraph(); animation = requestAnimationFrame(step);
   }; fitGraph(); step();

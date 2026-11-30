@@ -13,7 +13,8 @@ from autographrs.assistant.tools import BibliographicTools
 from autographrs.embeddings.lakebase import LakebasePgVectorManager, lakebase_schema, snapshot_table
 from autographrs.embeddings.models import validate_vector
 
-NODE_LIMIT = 500
+NODE_LIMIT = 1500
+NODE_BATCH_SIZE = 500
 CITATION_LIMIT = 500
 TAG_EDGE_LIMIT = 2000
 
@@ -25,7 +26,7 @@ class ExplorerRequest(StrictModel):
     kind: Literal["all", "selected", "external", "unresolved"] = "all"
     after: str = Field(default="", max_length=514, pattern=r"^(?:|[01]\|[^\n]+)$")
     focus: str = Field(default="", max_length=512)
-    k: int = Field(default=5, ge=1, le=20)
+    k: int = Field(default=1, ge=1, le=5)
     relation: Literal["similarity", "citation", "tag"] = "similarity"
 
 
@@ -53,12 +54,17 @@ def _similarity_edges(vectors: dict[str, list[float]], k: int) -> list[dict]:
     scores = matrix @ matrix.T
     pairs: dict[tuple[str, str], float] = {}
     for index, node in enumerate(ids):
-        candidates = sorted(
-            ((float(scores[index, other]), ids[other]) for other in range(len(ids)) if other != index),
-            key=lambda item: (-item[0], item[1]),
-        )
-        for score, other in candidates[:k]:
-            pairs[tuple(sorted((node, other)))] = score
+        row = scores[index].copy()
+        row[index] = -np.inf
+        count = min(k, len(ids) - 1)
+        if not count:
+            continue
+        cutoff = np.partition(row, -count)[-count]
+        # IDs are already sorted, which breaks score ties deterministically.
+        candidates = np.flatnonzero(row >= cutoff)
+        ranked = sorted(candidates, key=lambda other: (-row[other], ids[other]))[:count]
+        for other in ranked:
+            pairs[tuple(sorted((node, ids[other])))] = float(row[other])
     return [
         {"source": left, "target": right, "type": "similarity", "score": score}
         for (left, right), score in sorted(pairs.items())
@@ -82,9 +88,10 @@ def _vectors(tools: BibliographicTools, node_ids: list[str]) -> dict[str, list[f
             (node_ids,),
         )
         vectors = {}
+        visible_ids = set(node_ids)
         for row in cur.fetchall():
             node_id = row["node_id"]
-            if node_id not in node_ids or node_id in vectors:
+            if node_id not in visible_ids or node_id in vectors:
                 raise ValueError("Explorer snapshot returned unexpected or duplicate node IDs")
             vector = json.loads(row["vector"])
             validate_vector(vector, snapshot.dimension)
@@ -119,16 +126,28 @@ def explore(tools: BibliographicTools, request: ExplorerRequest) -> dict:
         nodes = tools.reader.read(
             f"{fields} FROM {tools.table('nodes')} WHERE node_id IN ({placeholders}) ORDER BY node_id LIMIT 100",
             parameters,
-            limit=NODE_LIMIT,
+            limit=100,
         )
         if {node["node_id"] for node in nodes} != set(neighborhood_ids):
             raise ValueError("Explorer neighborhood contains missing or foreign nodes")
     else:
-        nodes = tools.reader.read(
-            f"{fields} FROM {tools.table('nodes')} WHERE {condition} ORDER BY {order}, node_id LIMIT {NODE_LIMIT}",
-            params,
-            limit=NODE_LIMIT,
-        )
+        nodes = []
+        cursor = params
+        while len(nodes) < NODE_LIMIT:
+            batch = tools.reader.read(
+                f"{fields} FROM {tools.table('nodes')} WHERE {condition} "
+                f"ORDER BY {order}, node_id LIMIT {NODE_BATCH_SIZE}",
+                cursor,
+                limit=NODE_BATCH_SIZE,
+            )
+            nodes.extend(batch)
+            if len(batch) < NODE_BATCH_SIZE:
+                break
+            cursor = {
+                **params,
+                "after": batch[-1]["node_id"],
+                "rank": "0" if batch[-1]["kind"] == "selected" else "1",
+            }
     ids = [node["node_id"] for node in nodes]
     if len(set(ids)) != len(ids):
         raise ValueError("Explorer returned duplicate node IDs")

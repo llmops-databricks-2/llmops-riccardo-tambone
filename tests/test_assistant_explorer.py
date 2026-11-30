@@ -8,6 +8,7 @@ from test_assistant import settings as settings
 from test_embeddings import prepared_input as prepared_input
 
 from autographrs.assistant.explorer import ExplorerRequest, _similarity_edges, _tag_edges, _vectors, explore
+from autographrs.assistant.explorer_ui import JS as EXPLORER_JS
 from autographrs.assistant.models import AssistantSettings
 from autographrs.assistant.tools import BibliographicTools
 from autographrs.assistant.web import create_app
@@ -22,13 +23,37 @@ def test_similarity_is_cosine_and_union_of_directed_neighbors() -> None:
         _similarity_edges({"a": [0, 0]}, 1)
 
 
-def test_similarity_scales_to_500_nodes_and_uses_deterministic_ties() -> None:
+def test_similarity_scales_to_1500_nodes_and_uses_deterministic_ties() -> None:
     """All visible nodes participate, with deterministic nearest neighbors for identical vectors."""
-    vectors = {f"n{i:03}": [1.0, 0.0] for i in range(500)}
+    vectors = {f"n{i:04}": [1.0, 0.0] for i in range(1500)}
     edges = _similarity_edges(vectors, 5)
-    assert len({node for edge in edges for node in (edge["source"], edge["target"])}) == 500
+    assert len({node for edge in edges for node in (edge["source"], edge["target"])}) == 1500
     assert all(edge["score"] == pytest.approx(1.0) for edge in edges)
-    assert {edge["source"] for edge in edges if edge["target"] == "n499"} == {"n000", "n001", "n002", "n003", "n004"}
+    assert {edge["source"] for edge in edges if edge["target"] == "n1499"} == {
+        "n0000",
+        "n0001",
+        "n0002",
+        "n0003",
+        "n0004",
+    }
+
+
+def test_similarity_matches_exact_sorted_top_k() -> None:
+    """Partitioning preserves exact top-k and lexicographic ties."""
+    import numpy as np
+
+    rng = np.random.default_rng(42)
+    matrix = rng.normal(size=(75, 8))
+    matrix[1] = matrix[0]
+    vectors = {f"n{i:03}": list(row) for i, row in enumerate(matrix)}
+    scores = matrix / np.linalg.norm(matrix, axis=1, keepdims=True)
+    scores = scores @ scores.T
+    for k in (1, 5):
+        expected = set()
+        for i in range(len(matrix)):
+            candidates = sorted((j for j in range(len(matrix)) if i != j), key=lambda j: (-scores[i, j], j))
+            expected.update(tuple(sorted((f"n{i:03}", f"n{j:03}"))) for j in candidates[:k])
+        assert {(edge["source"], edge["target"]) for edge in _similarity_edges(vectors, k)} == expected
 
 
 def test_tag_edges_list_all_shared_tags_without_duplicate_pairs() -> None:
@@ -63,14 +88,37 @@ def test_explorer_reports_truncation(settings: AssistantSettings) -> None:
     tools.settings = settings
     tools.reader = MagicMock()
     tools.table.side_effect = lambda name: name
-    nodes = [{"node_id": f"n{i:03}", "kind": "selected", "tags": []} for i in range(500)]
+    nodes = [{"node_id": f"n{i:04}", "kind": "selected", "tags": []} for i in range(1500)]
     citations = [{"edge_id": f"e{i:03}", "source": "n000", "target": "n001"} for i in range(500)]
-    tools.reader.read.side_effect = [nodes, [{"node_id": "more"}], citations, [{"edge_id": "more"}]]
+    tools.reader.read.side_effect = [
+        nodes[:500],
+        nodes[500:1000],
+        nodes[1000:],
+        [{"node_id": "more"}],
+        citations,
+        [{"edge_id": "more"}],
+    ]
     result = explore(tools, ExplorerRequest(relation="citation"))
-    assert len(result["nodes"]) == 500
-    assert result["next_after"] == "0|n499"
+    assert len(result["nodes"]) == 1500
+    assert result["next_after"] == "0|n1499"
     assert result["citation_truncated"]
     assert result["embedding_count"] is None
+    assert tools.reader.read.call_args_list[1].args[1]["after"] == "n0499"
+    assert tools.reader.read.call_args_list[2].args[1]["after"] == "n0999"
+
+
+@pytest.mark.parametrize("kind", ["all", "selected", "external", "unresolved"])
+def test_explorer_passes_kind_as_bound_sql_parameter(settings: AssistantSettings, kind: str) -> None:
+    """Every supported filter is passed as a bound value."""
+    tools = MagicMock(spec=BibliographicTools)
+    tools.settings = settings
+    tools.reader = MagicMock()
+    tools.reader.read.return_value = []
+    tools.table.side_effect = lambda name: name
+    assert explore(tools, ExplorerRequest(kind=kind, relation="tag"))["nodes"] == []
+    statement, params = tools.reader.read.call_args.args
+    assert "kind = :kind" in statement
+    assert params["kind"] == kind
 
 
 def test_explorer_expands_citation_neighbors(settings: AssistantSettings) -> None:
@@ -136,10 +184,26 @@ def test_private_graph_routes_validate_input_and_allow_only_owner(settings: Assi
     with TestClient(app, base_url=settings.app_url, raise_server_exceptions=False) as client:
         assert client.post("/api/graph", json={}).status_code == 403
         client.headers.update({"x-forwarded-user": "owner-id"})
-        assert client.post("/api/graph", json={"k": 21}).status_code == 400
+        assert client.post("/api/graph", json={"k": 0}).status_code == 400
+        assert client.post("/api/graph", json={"k": 6}).status_code == 400
         assert client.post("/api/graph", json={"relation": "citation,tag"}).status_code == 400
         assert client.post("/api/graph", json={"run_id": "other"}).status_code == 400
         assert client.post("/api/graph/paper", json={"node_id": ""}).status_code == 400
-        with patch("autographrs.assistant.web.explore", return_value={"nodes": [], "edges": []}):
+        with patch("autographrs.assistant.web.explore", return_value={"nodes": [], "edges": []}) as explorer:
             assert client.post("/api/graph", json={}).json() == {"nodes": [], "edges": []}
-        assert "Graph explorer" in client.get("/").text
+            assert explorer.call_args.args[1].k == 1
+            assert client.post("/api/graph", json={"k": 5}).status_code == 200
+            assert explorer.call_args.args[1].k == 5
+        html = client.get("/").text
+        assert '<html lang="en">' in html
+        assert "Graph explorer" in html
+        assert 'id="graph-k" type="number" min="1" max="5" value="1" required' in html
+        assert "Information about k" in html
+        assert "with k=1, a paper can have more than one edge" in html
+        assert "There is no minimum similarity threshold" in html
+        assert 'aria-label="Interactive graph"' in html
+        script = client.get("/ui.js").text
+        assert EXPLORER_JS in script
+        assert "' on this page'" in script
+        assert "Unexpected response from the service" in script
+        assert "Back to list" in script
